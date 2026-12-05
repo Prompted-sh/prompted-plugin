@@ -266,10 +266,13 @@ container holding the app. Specify either width or maxWidth, and either height o
           link: "Mette i comandi dove il tuo agente li cerca.",
           check: "Avvia ogni nuovo strumento e lo controlla. macOS controlla i programmi nuovi al primo avvio, quindi può volerci un minuto, una volta sola." },
   };
-  const tname = (step) => (NAMES[lang] && NAMES[lang][step.id]) || step.title;
+  // One skill (the installer says "Add the skill"): the Italian says it in the singular too.
+  const ONE = { it: { name: "Aggiungi la skill al tuo agente", detail: "Copia la skill in ogni agente AI trovato su questo computer." } };
+  const one = (step) => step.id === "agents" && /\bthe skill\b/i.test(step.title || "") && ONE[lang];
+  const tname = (step) => (one(step) && ONE[lang].name) || (NAMES[lang] && NAMES[lang][step.id]) || step.title;
   const tdetail = (step) =>
     (step.id === "runtime" && step.tools && step.tools.length ? T[lang].tools(step.tools) : null) ||
-    (DETAILS[lang] && DETAILS[lang][step.id]) || step.detail || "";
+    (one(step) && ONE[lang].detail) || (DETAILS[lang] && DETAILS[lang][step.id]) || step.detail || "";
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';

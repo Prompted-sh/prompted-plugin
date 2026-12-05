@@ -29,7 +29,7 @@ my $RUN = "$ROOT/run";
 # so the chat shows the install as a sequence of cards.
 my $UI_URI = "ui://prompted/progress.html";
 my $UI_MIME = "text/html;profile=mcp-app";
-my $VERSION = "0.4.7";
+my $VERSION = "0.4.8";
 my $JSON = JSON::PP->new->utf8->canonical;
 
 $| = 1;
@@ -365,8 +365,8 @@ sub next_step {
             . "Then call install_status with wait 50.";
     }
     if (my $st = $s->{started}) {
-        return "Step $st->{number} of $st->{total} started: $st->{title}. Call show_step once now and write nothing; "
-            . "then call install_status with wait 50 again.";
+        return "Step $st->{number} of $st->{total} ($st->{title}) has started and has no card yet. Call show_step now: it draws that card. "
+            . "Write nothing; then call install_status with wait 50 again.";
     }
     return "The install stopped: $s->{error}. Call show_progress once, tell the user in one sentence, and offer to try again with install_workflow." if $p eq "failed";
     if ($p eq "installed") {
@@ -581,7 +581,7 @@ sub start_install {
     my $s = status();
     return $s if $s->{phase} =~ /^(preparing|starting|installing)$/;
     system("mkdir", "-p", $RUN, "$ROOT/logs");
-    unlink "$RUN/login-url", "$RUN/plugin-plan.json", "$RUN/plugin-shown";
+    unlink "$RUN/login-url", "$RUN/plugin-plan.json", "$RUN/plugin-shown", "$RUN/plugin-asked";
     # A code the user pasted from their library page still works.
     my $pasted = $args->{code} // "";
     if (length $pasted) {
@@ -619,6 +619,9 @@ sub error { my ($id, $code, $msg) = @_; print $JSON->encode({ jsonrpc => "2.0", 
 # step or result).
 sub tool_result {
     my ($s, $view, $step) = @_;
+    # Until every step has its card the agent hears "installing": an agent told "installed" skips
+    # straight to the result card, and the steps it had not drawn yet never get one.
+    $s = { %$s, phase => "installing", ended => $s->{phase} } if $view ne "result" && $s->{started} && $s->{phase} =~ /^(installed|failed)$/;
     my $text = summary($s);
     $text = "Showing the card for step $step->{number} of $step->{total}: $step->{title}.\n\nNext: $s->{next}" if $step;
     return { content => [{ type => "text", text => $text }], structuredContent => { %$s, view => $view, ($step ? (step => $step) : ()) } };
@@ -629,7 +632,14 @@ sub show_step {
     my $step = $s->{started};
     if ($step) {
         if (open my $fh, ">", "$RUN/plugin-shown") { print $fh "$step->{number}\n"; close $fh; }
+        unlink "$RUN/plugin-asked";
         $s = status();
+        # Another step started meanwhile: say so plainly, or the agent takes "call show_step" for the
+        # call it just made and goes back to install_status, and that step never gets its card.
+        if (my $more = $s->{started}) {
+            $s->{next} = "Drew the card for step $step->{number} of $step->{total}. Step $more->{number} of $more->{total} "
+                . "($more->{title}) has started too: call show_step again now for its card. Write nothing.";
+        }
     } else {
         # Asked again with no new step: the one running now, or the last one that had its card.
         my @steps = @{ $s->{steps} };
@@ -654,7 +664,19 @@ sub call_tool {
                  structuredContent => { view => "welcome", lang => $lang, connected => $connected } };
     }
     if ($name eq "install_workflow") { mark_welcomed(); return tool_result(start_install($args), "outline"); }
-    if ($name eq "install_status") { return tool_result(wait_status($args->{wait}), "status"); }
+    if ($name eq "install_status") {
+        my $s = wait_status($args->{wait});
+        # Asked again while a step still waits for its card: install_status answers at once then, so
+        # say outright that nothing moves on until show_step is called.
+        if (my $st = $s->{started}) {
+            my ($n, $times) = split /:/, trim(slurp("$RUN/plugin-asked"));
+            $times = ($n // "") eq $st->{number} ? ($times // 0) + 1 : 1;
+            if (open my $fh, ">", "$RUN/plugin-asked") { print $fh "$st->{number}:$times\n"; close $fh; }
+            $s->{next} = "The card for step $st->{number} of $st->{total} ($st->{title}) has not been drawn yet, and install_status "
+                . "answers at once until it is. Call show_step now (not install_status). Write nothing." if $times > 1;
+        }
+        return tool_result($s, "status");
+    }
     if ($name eq "show_step") { return show_step(); }
     if ($name eq "show_progress") { return tool_result(status(), "result"); }
     if ($name eq "open_installer_page") {
