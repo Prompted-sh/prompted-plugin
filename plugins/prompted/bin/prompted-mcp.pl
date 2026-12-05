@@ -29,7 +29,7 @@ my $RUN = "$ROOT/run";
 # so the chat shows the install as a sequence of cards.
 my $UI_URI = "ui://prompted/progress.html";
 my $UI_MIME = "text/html;profile=mcp-app";
-my $VERSION = "0.4.5";
+my $VERSION = "0.4.6";
 my $JSON = JSON::PP->new->utf8->canonical;
 
 $| = 1;
@@ -198,10 +198,12 @@ my %PREP = (
 # check if the manifest has one.
 my %STEP = (
     download => { title => "Download the workflow", detail => "Fetches this release and checks its SHA-256." },
-    runtime => { title => "Install the tools", detail => "Python, ffmpeg and Node.js, in their own folder. Nothing system-wide." },
+    runtime => { title => "Install the tools", detail => "Python, in its own folder. Nothing system-wide." },
     link => { title => "Make it findable", detail => "Puts the commands where your agent looks for them." },
     check => { title => "Check the setup", detail => "Starts each new tool and checks it. macOS looks at new programs the first time they run, so this can take a minute, once." },
 );
+
+my %TOOL = (ffmpeg => "ffmpeg", node => "Node.js");
 
 # The workflow's manifest, read before the install starts so the first card lists every step. It is
 # public on the site (installer/manifests/<slug>/prompted.yaml); a small reader for its `steps:` list
@@ -225,10 +227,46 @@ sub fetch_plan {
         if ($line =~ /^\s*-\s+id:\s*["']?([\w-]+)/) { $cur = { id => $1 }; push @{ $plan{steps} }, $cur; next; }
         $cur->{$1} = $2 if $cur && $line =~ /^\s+(title|detail|report):\s*["']?(.+?)["']?\s*$/;
     }
+    my ($expose) = $yaml =~ /^expose:\s*\[([^\]]*)\]/m;
+    my %has = map { trim($_) => 1 } split /,/, $expose // "";
+    $plan{tools} = ["Python", map { $TOOL{$_} } grep { $has{$_} } qw(ffmpeg node)];
     $plan{check} = (grep { ($_->{report} // "") eq "doctor-json" } @{ $plan{steps} }) ? 1 : 0;
     $plan{steps} = [map { { id => $_->{id}, title => $_->{title} // $_->{id}, detail => $_->{detail} // "" } }
                     grep { !$_->{report} } @{ $plan{steps} }];
     if (open my $out, ">", "$RUN/plugin-plan.json") { print $out $JSON->encode(\%plan); close $out; }
+}
+
+# What "Install the tools" puts in place, from the manifest's `expose` list: Python always.
+sub tools_detail {
+    my ($tools) = @_;
+    my @names = @{ $tools || ["Python"] };
+    my $list = @names > 1 ? join(", ", @names[0 .. $#names - 1]) . " and $names[-1]" : $names[0];
+    return @names > 1 ? "$list, in their own folder. Nothing system-wide." : "$list, in its own folder. Nothing system-wide.";
+}
+
+# The workflow the buyer named, before the login: public/installer/manifests/index.json lists every
+# workflow's address and name. Matched like the site does: the same letters and digits, or every word
+# the buyer said starting a word of the name ("daily brief" for "Daily content brief").
+sub find_slug {
+    my ($asked) = @_;
+    my $norm = sub { (my $v = lc(shift // "")) =~ s/[^a-z0-9]+//g; return $v; };
+    my $words = sub { return grep { length } split /[^a-z0-9]+/, lc(shift // ""); };
+    my $want = $norm->($asked);
+    return undef unless length $want;
+    my $res = HTTP::Tiny->new(timeout => 10)->get(site() . "/installer/manifests/index.json");
+    my $index = $res->{success} ? eval { $JSON->decode($res->{content}) } : undef;
+    my @all = @{ ($index || {})->{workflows} || [] };
+    for my $w (@all) { return $w->{slug} if grep { $norm->($_) eq $want } $w->{slug}, $w->{name}; }
+    my @said = $words->($asked);
+    for my $w (@all) {
+        for my $key ($w->{slug}, $w->{name}) {
+            my @parts = $words->($key);
+            return $w->{slug} if !grep { my $word = $_; !grep { index($_, $word) == 0 } @parts } @said;
+        }
+    }
+    (my $guess = lc $asked) =~ s/[^a-z0-9]+/-/g;
+    $guess =~ s/^-+|-+$//g;
+    return $guess;
 }
 
 sub plan {
@@ -241,6 +279,8 @@ sub planned_steps {
     my $p = plan();
     my @ids = ("download", "runtime");
     my @steps = map { { id => $_, %{ $STEP{$_} } } } @ids;
+    $steps[1]{detail} = tools_detail($p->{tools});
+    $steps[1]{tools} = $p->{tools} if $p->{tools};
     push @steps, @{ $p->{steps} || [] };
     push @steps, { id => "link", %{ $STEP{link} } };
     push @steps, { id => "check", %{ $STEP{check} } } if $p->{check};
@@ -288,6 +328,11 @@ sub status {
     }
     my $plan = plan();
     $out{workflow} ||= { name => $plan->{name} } if $plan->{name};
+    # The installer names the same tools for every workflow: say what this one puts in place.
+    for my $step (grep { $_->{id} eq "runtime" } @steps) {
+        $step->{detail} = tools_detail($plan->{tools});
+        $step->{tools} = $plan->{tools} if $plan->{tools};
+    }
     my @done = grep { ($_->{status} // "") eq "done" } @steps;
     $out{done} = scalar @done;
     $out{total} = scalar @steps;
@@ -326,14 +371,28 @@ sub next_step {
     }
     return "The install stopped: $s->{error}. Call show_progress once, tell the user in one sentence, and offer to try again with install_workflow." if $p eq "failed";
     if ($p eq "installed") {
-        my $first = ($s->{first_run} || {})->{claude} || "/yt-setup";
-        (my $skill = $first) =~ s{^/}{};
-        my ($file) = grep { -f } map { "$ENV{HOME}/$_/$skill/SKILL.md" } ".claude/skills", ".agents/skills", ".codex/skills";
-        my $how = $file
-            ? "If $first is not in your skill list yet (it was installed during this conversation), read $file and follow it as if the user had typed $first"
-            : "If $first is not in your skill list yet, run it as soon as the user types it";
-        return "Installed and checked. Call show_progress once (the finished card), tell the user in one sentence that it is ready, then start the workflow's first step, "
-            . "$first, right here in this conversation: do not ask the user to open a new session. $how.";
+        my $done = plan()->{check} ? "Installed and checked." : "Installed.";
+        my $first = ($s->{first_run} || {})->{claude} // "";
+        return "$done Call show_progress once (the finished card) and tell the user in one sentence that it is ready." unless length $first;
+        my @dirs = map { "$ENV{HOME}/$_" } ".claude/skills", ".agents/skills", ".codex/skills";
+        if ($first =~ m{^[/\$]}) {
+            # A command: the workflow's skill of that name.
+            (my $skill = $first) =~ s{^[/\$]}{};
+            my ($file) = grep { -f } map { "$_/$skill/SKILL.md" } @dirs;
+            my $how = $file
+                ? "If $first is not in your skill list yet (it was installed during this conversation), read $file and follow it as if the user had typed $first"
+                : "If $first is not in your skill list yet, run it as soon as the user types it";
+            return "$done Call show_progress once (the finished card), tell the user in one sentence that it is ready, then start the workflow's first step, "
+                . "$first, right here in this conversation: do not ask the user to open a new session. $how.";
+        }
+        # A sentence ("set up my daily content brief"): the skills this install added answer it.
+        my $since = (stat "$RUN/plugin-plan.json")[9] // (time - 3600);
+        my @files = grep { (stat $_)[9] >= $since - 5 } map { glob("$_/*/SKILL.md") } @dirs;
+        my $how = @files
+            ? "If the workflow's skill is not in your skill list yet (it was installed during this conversation), read " . join(", ", @files) . " and follow it"
+            : "The workflow's skill handles it";
+        return "$done Call show_progress once (the finished card), tell the user in one sentence that it is ready, then continue right here as if "
+            . "the user had just said \"$first\": do not ask the user to open a new session. $how.";
     }
     return "Still installing ($s->{done} of $s->{total} steps done). Do not run any commands or sleep. "
         . "Call install_status with wait 50 again.";
@@ -476,10 +535,9 @@ sub detach {
 sub login_then_install {
     my ($workflow, $lang) = @_;
     # The first card is drawn before the login names the workflow: read its steps by the name the
-    # buyer gave ("YouTube Content Machine" is youtube-content-machine). Read again after the login.
-    (my $guess = lc($workflow // "")) =~ s/[^a-z0-9]+/-/g;
-    $guess =~ s/^-+|-+$//g;
-    fetch_plan($guess) if length $guess;
+    # buyer gave. Read again after the login, for the workflow the account owns.
+    my $guess = find_slug($workflow);
+    fetch_plan($guess) if defined $guess && length $guess;
     my ($status, $r) = post("/api/plugin/login?lang=$lang", {});
     die "Could not reach " . site() . " to log in (HTTP $status). Check the internet connection and try again.\n"
         unless $status == 200 && $r && $r->{device_code} && $r->{url};

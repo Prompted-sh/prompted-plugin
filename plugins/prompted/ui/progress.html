@@ -226,7 +226,9 @@ container holding the app. Specify either width or maxWidth, and either height o
       label: "Prompted installer", ready: "Getting ready", installing: (n) => `Installing ${n || "your workflow"}`,
       installed: (n) => `${n || "Your workflow"} is ready`, failed: "The install stopped", of: (a, b) => `${a} of ${b}`,
       foot: "Runs on its own in ~/.prompted. You can keep chatting.",
-      done: (cmd) => `Installed and checked. Your agent continues here with <code>${cmd}</code>.`,
+      done: (checked) => (checked ? "Installed and checked." : "Installed."),
+      next: (cmd) => (cmd ? (/^[/$]/.test(cmd) ? ` Your agent continues here with <code>${cmd}</code>.` : ` Your agent continues here: “${cmd}”.`) : ""),
+      tools: (list) => `${list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0]}, in ${list.length > 1 ? "their" : "its"} own folder. Nothing system-wide.`,
       fail: (e) => `Something went wrong: ${e}. Ask your agent to try again.`, waiting: "Waiting for the installer",
       go: (cmd) => `Start ${cmd}`,
       steps: (n) => `${n} steps`, step: (a, b) => `Step ${a} of ${b}`,
@@ -240,7 +242,9 @@ container holding the app. Specify either width or maxWidth, and either height o
       label: "Installazione Prompted", ready: "Preparazione", installing: (n) => `Installo ${n || "il tuo workflow"}`,
       installed: (n) => `${n || "Il tuo workflow"} è pronto`, failed: "L'installazione si è fermata", of: (a, b) => `${a} di ${b}`,
       foot: "Lavora da sola in ~/.prompted. Puoi continuare a scrivere.",
-      done: (cmd) => `Installato e verificato. Il tuo agente continua qui con <code>${cmd}</code>.`,
+      done: (checked) => (checked ? "Installato e verificato." : "Installato."),
+      next: (cmd) => (cmd ? (/^[/$]/.test(cmd) ? ` Il tuo agente continua qui con <code>${cmd}</code>.` : ` Il tuo agente continua qui: “${cmd}”.`) : ""),
+      tools: (list) => `${list.length > 1 ? `${list.slice(0, -1).join(", ")} e ${list[list.length - 1]}` : list[0]}, in una cartella tutta ${list.length > 1 ? "loro" : "sua"}. Niente a livello di sistema.`,
       fail: (e) => `Qualcosa è andato storto: ${e}. Chiedi al tuo agente di riprovare.`, waiting: "In attesa dell'installer",
       go: (cmd) => `Avvia ${cmd}`,
       steps: (n) => `${n} passaggi`, step: (a, b) => `Passaggio ${a} di ${b}`,
@@ -253,17 +257,19 @@ container holding the app. Specify either width or maxWidth, and either height o
   };
   const NAMES = {
     it: { prepare: "Preparazione", download: "Scarica il workflow", runtime: "Installa gli strumenti", agents: "Aggiungi le skill al tuo agente",
-          motion: "Motore delle grafiche animate", link: "Rendi tutto raggiungibile", check: "Controlla la configurazione" },
+          motion: "Motore delle grafiche animate", kit: "Metti a posto il kit", link: "Rendi tutto raggiungibile", check: "Controlla la configurazione" },
   };
   const DETAILS = {
     it: { prepare: "L'installer dentro il plugin Prompted, con il suo Python.", download: "Scarica questa versione e ne controlla lo SHA-256.",
-          runtime: "Python, ffmpeg e Node.js, in una cartella tutta loro. Niente a livello di sistema.",
           agents: "Copia le skill in ogni agente AI trovato su questo computer.", motion: "Installa i pacchetti Remotion con cui si generano le grafiche animate.",
+          kit: "Copia Apollo e il suo extra per la voce premium nella cartella Apollo della tua home, e aggiunge la skill apollo al tuo agente.",
           link: "Mette i comandi dove il tuo agente li cerca.",
           check: "Avvia ogni nuovo strumento e lo controlla. macOS controlla i programmi nuovi al primo avvio, quindi può volerci un minuto, una volta sola." },
   };
   const tname = (step) => (NAMES[lang] && NAMES[lang][step.id]) || step.title;
-  const tdetail = (step) => (DETAILS[lang] && DETAILS[lang][step.id]) || step.detail || "";
+  const tdetail = (step) =>
+    (step.id === "runtime" && step.tools && step.tools.length ? T[lang].tools(step.tools) : null) ||
+    (DETAILS[lang] && DETAILS[lang][step.id]) || step.detail || "";
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -334,11 +340,13 @@ container holding the app. Specify either width or maxWidth, and either height o
     });
     for (const li of Object.values(rows)) li.remove();
     const runs = s.first_run || {};
-    const first = (host === "codex" ? runs.codex : runs.claude) || runs.other || "/yt-setup";
-    $("endText").innerHTML = s.phase === "failed" ? esc(`${t.stopped(s.done, s.total)} ${t.fail(s.error || "")}`) : t.done(esc(first));
+    const first = (host === "codex" ? runs.codex : runs.claude) || runs.other || "";
+    const checked = s.steps.some((step) => step.id === "check");
+    $("endText").innerHTML = s.phase === "failed" ? esc(`${t.stopped(s.done, s.total)} ${t.fail(s.error || "")}`) : t.done(checked) + t.next(esc(first));
     const go = $("go");
     go.textContent = t.go(first);
     go.dataset.cmd = first;
+    go.style.visibility = first ? "" : "hidden";
     go.href = host === "codex" ? `codex://new?prompt=${encodeURIComponent(first)}` : `claude://code/new?q=${encodeURIComponent(first)}`;
   }
 
@@ -354,7 +362,8 @@ container holding the app. Specify either width or maxWidth, and either height o
     // The workflow starts in this same conversation; a new session only if the app can't take a message.
     $("go").onclick = (e) => {
       e.preventDefault();
-      const cmd = $("go").dataset.cmd || "/yt-setup";
+      const cmd = $("go").dataset.cmd;
+      if (!cmd) return;
       app.sendMessage({ role: "user", content: [{ type: "text", text: cmd }] })
         .catch(() => app.openLink({ url: $("go").href }).catch(() => {}));
     };
