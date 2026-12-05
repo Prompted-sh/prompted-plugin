@@ -1,0 +1,310 @@
+/* The prompted.sh look: warm off-white ground, white cards, near-black ink, one blue action.
+   Motion follows Apple's fluid interface guidance: one critically damped spring (--spring, set by
+   app.js), transform and opacity only, every change continuing from where it is. */
+:root {
+  --ground: #f5f5f3;
+  --surface: #ffffff;
+  --sunken: #ededea;
+  --ink: #0a0a0a;
+  --ink-secondary: #333333;
+  --ink-muted: #555555;
+  --on-ink: #ffffff;
+  --on-ink-muted: #cfcfcf;
+  --accent: #3d5afe;
+  --ok: #0a0a0a;
+  --fail: #d93025;
+  --warn: #e8a317;
+  --void: #07080c;
+  --card: 24px;
+  --panel: 32px;
+  --sans: Inter, "Helvetica Neue", Arial, sans-serif;
+  --display: "Inter Tight", Inter, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-ms: 600ms;
+  /* The animation's stage is 1620 by 560: a hero at this ratio shows all of it, edge to edge. */
+  --film-ratio: 1620 / 560;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--ground);
+  color: var(--ink);
+  font: 16px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+  overflow: hidden;
+}
+code, .selectable { -webkit-user-select: text; user-select: text; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+
+/* ------------------------------------------------ frame */
+.top { display: flex; align-items: center; justify-content: space-between; padding: 22px 32px 0; }
+.logo { display: block; height: 22px; width: auto; }
+/* Soft breadcrumb: which workflow this window installs, after the logo. */
+.crumbs { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* The padding is room for the slanted divider: the name clips its overflow for the ellipsis. */
+.crumb { display: flex; align-items: center; gap: 14px; padding: 4px 0 4px 4px; font-size: 15px; font-weight: 600; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Centred on the text's capitals (the line box sits a little high on them), as tall as the logo. */
+.crumb::before { content: ""; flex: none; width: 1.5px; height: 20px; border-radius: 1px; background: #c4c4be; transform: translateY(1px) skewX(-18deg); }
+/* macOS window without a title bar: the header sits beside the window buttons and drags the window. */
+body.mac .top { height: 52px; padding: 0 22px 0 96px; }
+body.mac .top .crumbs, body.mac .dots { pointer-events: none; }
+body.mac main { padding-top: 4px; }
+
+/* Stepper: done steps fade back, the current one stretches into a capsule on the spring. */
+.dots { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.dots li {
+  position: relative;
+  overflow: hidden;
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--sunken);
+  transition: width var(--spring-ms) var(--spring), background-color 300ms ease, opacity 300ms ease;
+}
+.dots li[data-s="past"] { background: var(--ink); opacity: 0.28; }
+.dots li[data-s="now"] { width: 30px; background: var(--accent); }
+/* From the second step on, the step you are in is alive: the capsule breathes, a soft light runs
+   through it toward the next dot, and the next dot takes a faint tint of the accent. It is only a
+   hint: the next dot never fills, that happens when you get there. */
+.dots li::after { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; pointer-events: none; }
+.dots[data-lean="1"] li[data-s="now"] { animation: breathe 3.6s ease-in-out infinite alternate; }
+.dots[data-lean="1"] li[data-s="now"]::after { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6) 55%, transparent); animation: stream 3.2s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+.dots[data-lean="1"] li[data-s="now"] + li::after { background: var(--accent); animation: hint 3.6s ease-in-out infinite alternate; }
+@keyframes breathe { from { opacity: 0.74; } to { opacity: 1; } }
+/* The light enters from the left, crosses, and fades as it leaves toward the next step. */
+@keyframes stream { 0% { transform: translateX(-100%); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateX(100%); opacity: 0; } }
+@keyframes hint { from { opacity: 0; } to { opacity: 0.28; } }
+
+main { flex: 1; min-height: 0; padding: 18px 32px 0; }
+.screen {
+  height: 100%;
+  background: var(--surface);
+  border-radius: var(--panel);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  will-change: transform, opacity;
+}
+.body { flex: 1; min-height: 0; overflow: auto; padding: 32px 40px; display: flex; flex-direction: column; gap: 20px; }
+/* Screens that never scroll: the text keeps its height and the animation above gives way when the
+   window is short, cropping its edges rather than leaving bars. */
+.screen.fixed .body { flex: none; overflow: hidden; padding-top: 26px; padding-bottom: 28px; gap: 16px; }
+.screen.fixed .hero { flex: 0 1 auto; min-height: 140px; }
+
+.bottom { display: flex; align-items: center; gap: 10px; padding: 16px 32px 22px; }
+.spacer { flex: 1; }
+
+/* ------------------------------------------------ the animation, full bleed at the top of a card */
+.hero { position: relative; flex: none; aspect-ratio: var(--film-ratio); background: var(--void); overflow: hidden; }
+/* The install screen's animation takes whatever height the steps leave free. */
+.hero.band { aspect-ratio: auto; height: auto; flex: 1 1 auto; min-height: 170px; }
+.hero iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+
+/* ------------------------------------------------ type */
+.label { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--accent); margin: 0; }
+h1 { font-family: var(--display); font-weight: 600; font-size: 38px; line-height: 1.04; letter-spacing: -0.045em; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-weight: 600; font-size: 20px; line-height: 1.2; letter-spacing: -0.025em; margin: 0; }
+.lead { color: var(--ink-secondary); font-size: 16.5px; margin: 0; max-width: 62ch; }
+.muted { color: var(--ink-muted); }
+.head { display: flex; flex-direction: column; gap: 8px; }
+
+/* ------------------------------------------------ pills (same as the site) */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 99px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 100ms ease-out, opacity 150ms, background-color 150ms;
+}
+.pill:active { transform: scale(0.97); }
+.pill:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.primary { background: var(--accent); color: var(--on-ink); padding: 14px 26px; font-size: 16px; }
+.primary:not(:disabled):hover { opacity: 0.9; }
+.quiet { background: var(--surface); color: var(--ink); padding: 14px 22px; font-size: 15px; }
+.quiet:hover { background: var(--sunken); }
+.ghost { background: transparent; color: var(--ink-muted); padding: 14px 18px; font-size: 15px; }
+.ghost:hover { color: var(--ink); }
+.dark { background: var(--ink); color: var(--on-ink); padding: 11px 20px; font-size: 14px; }
+.dark:hover { opacity: 0.85; }
+.small { background: var(--ground); color: var(--ink); padding: 9px 16px; font-size: 14px; }
+.small:hover { background: var(--sunken); }
+.arrow { width: 16px; height: 16px; }
+
+/* ------------------------------------------------ welcome */
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0; }
+.facts div { background: var(--ground); border-radius: 18px; padding: 12px 16px; }
+.facts dt { font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.facts dd { margin: 2px 0 0; font-weight: 600; }
+
+/* ------------------------------------------------ rows */
+.rows { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rows.grid { display: grid; grid-template-columns: 1fr 1fr; }
+.row {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: start;
+  gap: 14px;
+  background: var(--ground);
+  border-radius: 18px;
+  padding: 13px 16px;
+  transition: background-color 400ms ease;
+}
+.row[data-s="run"] { background: #eef1ff; }
+.row.bare { background: none; padding: 0; }
+.row .txt { min-width: 0; }
+.row .title { font-weight: 600; }
+.row .detail { color: var(--ink-muted); font-size: 14px; transition: color 300ms; }
+.row .line { font: 12.5px/1.5 var(--mono); color: var(--ink-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.row .line:empty, .row .error:empty { display: none; }
+.row .time { font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.row .error { color: var(--fail); font-size: 14px; margin-top: 4px; }
+.bar { height: 4px; border-radius: 99px; background: var(--sunken); overflow: hidden; margin-top: 8px; }
+.row:not([data-s="run"]) .bar, .rows.grid .bar { display: none; }
+.bar span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width var(--spring-ms) var(--spring); }
+.bar.busy span { width: 35%; animation: busy 1.3s ease-in-out infinite; }
+@keyframes busy { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+
+/* Status mark. The ring spins on its own element, so a state change never restarts or tilts it;
+   on success a disc grows in under it on the spring and the check draws itself. */
+.mark { position: relative; width: 22px; height: 22px; flex: none; margin-top: 1px; display: inline-block; }
+.mark .ring, .mark .disc { position: absolute; inset: 0; border-radius: 50%; }
+.mark .ring { border: 2px solid #d6d6d1; transition: opacity 200ms ease, border-color 200ms ease; }
+.mark[data-s="run"] .ring { border-color: var(--accent); border-top-color: transparent; animation: spin 0.8s linear infinite; }
+.mark .disc { background: var(--ok); opacity: 0; transform: scale(0.3); transition: transform var(--spring-ms) var(--spring), opacity 180ms ease, background-color 200ms ease; }
+.mark[data-s="done"] .disc, .mark[data-s="fail"] .disc, .mark[data-s="warn"] .disc { opacity: 1; transform: scale(1); }
+.mark[data-s="done"] .ring, .mark[data-s="fail"] .ring, .mark[data-s="warn"] .ring { opacity: 0; }
+.mark[data-s="fail"] .disc { background: var(--fail); }
+.mark[data-s="warn"] .disc { background: var(--warn); }
+.mark svg { position: absolute; left: 5px; top: 5px; width: 12px; height: 12px; opacity: 0; }
+.mark svg path { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 14; stroke-dashoffset: 14; transition: stroke-dashoffset 320ms ease-out 120ms; }
+.mark[data-s="done"] .i-check, .mark[data-s="fail"] .i-cross, .mark[data-s="warn"] .i-bang { opacity: 1; }
+.mark[data-s="done"] .i-check path, .mark[data-s="fail"] .i-cross path, .mark[data-s="warn"] .i-bang path { stroke-dashoffset: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.label .mark { width: 18px; height: 18px; margin: 0; }
+.label .mark svg { left: 3px; top: 3px; }
+.label .mark .disc { background: var(--accent); }
+
+/* ------------------------------------------------ install: one slot for what runs now */
+.slot { position: relative; height: 112px; overflow: hidden; flex: none; }
+.slot > * { position: absolute; inset: 0; }
+.now-card {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: start;
+  gap: 14px;
+  background: var(--ground);
+  border-radius: 20px;
+  padding: 18px 20px;
+  transition: background-color 400ms ease;
+}
+.now-card[data-s="run"] { background: #eef1ff; }
+.now-card .txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.now-card .title { font-family: var(--display); font-weight: 600; font-size: 19px; letter-spacing: -0.02em; }
+.now-card[data-s="run"] .title {
+  background: linear-gradient(90deg, var(--ink) 0%, var(--ink) 40%, #8a97ff 50%, var(--ink) 60%, var(--ink) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.8s linear infinite;
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.now-card .detail { color: var(--ink-muted); font-size: 14px; }
+.now-card .line { font: 12.5px/1.5 var(--mono); color: var(--ink-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-card .line:empty, .now-card .error:empty { display: none; }
+.now-card .error { color: var(--fail); font-size: 14px; }
+.now-card .time { font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; padding-top: 3px; }
+.progress { display: flex; align-items: center; gap: 14px; }
+.segments { flex: 1; min-width: 0; display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.segments li { flex: 1; height: 5px; border-radius: 99px; background: var(--sunken); position: relative; overflow: hidden; transition: background-color 400ms ease; }
+.segments li[data-s="done"] { background: var(--ink); }
+.segments li[data-s="fail"] { background: var(--fail); }
+/* Every step is the same width, whatever their number. The running one breathes in the accent and a
+   light flows through it toward the next, which only warms faintly: it fills when its turn comes. */
+.segments li[data-s="run"]::before, .segments li[data-s="run"]::after, .segments li[data-s="run"] + li[data-s="wait"]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.segments li[data-s="run"]::before { background: var(--accent); animation: breathe-seg 3.6s ease-in-out infinite alternate; }
+.segments li[data-s="run"]::after { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65) 60%, transparent); animation: stream 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+.segments li[data-s="run"] + li[data-s="wait"]::after { background: var(--accent); animation: hint 3.6s ease-in-out 1.4s infinite alternate both; }
+@keyframes breathe-seg { from { opacity: 0.4; } to { opacity: 0.85; } }
+.progress .count { font-size: 13px; font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
+
+details.log { background: var(--ground); border-radius: 18px; padding: 4px 16px; }
+details.log summary { min-height: 40px; display: flex; align-items: center; font-weight: 600; font-size: 14px; cursor: pointer; list-style: none; }
+details.log summary::-webkit-details-marker { display: none; }
+details.log pre {
+  margin: 0 0 12px;
+  max-height: 190px;
+  overflow: auto;
+  background: var(--ink);
+  color: #d9d9d4;
+  border-radius: 14px;
+  padding: 12px 14px;
+  font: 12px/1.55 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* ------------------------------------------------ check, connect, done */
+.card { background: var(--ground); border-radius: var(--card); padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.where { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+.where dt { font-weight: 600; }
+.where dd { margin: 0; color: var(--ink-muted); font: 13px/1.6 var(--mono); }
+.where dd.plain { font-family: var(--sans); }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.command { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--ground); border-radius: 18px; padding: 8px 8px 8px 18px; }
+.command code { font: 600 18px var(--mono); }
+.note { font-size: 14px; color: var(--ink-muted); margin: 0; }
+/* The install's check found something: said on the last screen, which has no health screen before it. */
+.note.warn { color: var(--ink); background: var(--sunken); border-left: 3px solid var(--warn); border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; }
+.note.warn .pill { margin-left: 6px; }
+.icon-btn { width: 40px; height: 40px; border: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--surface); color: var(--ink); cursor: pointer; transition: transform 100ms ease-out, background-color 150ms; }
+.icon-btn:hover { background: var(--sunken); }
+.icon-btn:active { transform: scale(0.94); }
+.icon-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  .mark[data-s="run"] .ring { animation: none; border-top-color: var(--accent); opacity: 0.6; }
+  /* Still says where you are and what comes next, without moving. */
+  .segments li[data-s="run"]::before { animation: none; opacity: 0.6; }
+  .segments li[data-s="run"]::after { animation: none; display: none; }
+  .segments li[data-s="run"] + li[data-s="wait"]::after { animation: none; opacity: 0.16; }
+  .dots[data-lean="1"] li[data-s="now"], .dots[data-lean="1"] li[data-s="now"]::after { animation: none; opacity: 1; }
+  .dots[data-lean="1"] li[data-s="now"]::after { display: none; }
+  .dots[data-lean="1"] li[data-s="now"] + li::after { animation: none; opacity: 0.2; }
+}
+
+/* ------------------------------------------------ accounts: what the installer does, what you do */
+.connection { gap: 14px; }
+.conn-head { display: flex; flex-direction: column; gap: 4px; }
+.conn-head .detail { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.steps .row { background: var(--surface); align-items: center; }
+.steps .row .txt { display: flex; flex-direction: column; gap: 2px; }
+.steps .row.muted-row { opacity: 0.55; }
+.steps .tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: #eef1ff; color: var(--accent); font-size: 12px; font-weight: 600; vertical-align: 1px; }
+.small-cmd { margin-top: 8px; padding: 6px 6px 6px 16px; border-radius: 999px; }
+.small-cmd code { font-size: 15px; }
+.small-cmd code:empty { display: none; }
+.act { display: flex; align-items: center; }
+.screen.fixed .hero.band { flex: 1 1 auto; min-height: 170px; }
+.buttons.under { margin-top: 12px; }
+
+/* The install report box on the check screen. */
+.report-opt { display: flex; gap: 12px; align-items: flex-start; margin-top: 20px; font-size: 14px; line-height: 1.45; cursor: pointer; }
+.report-opt input { margin-top: 3px; width: 18px; height: 18px; flex: none; accent-color: #17161a; }

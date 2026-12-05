@@ -1,0 +1,22 @@
+# The Prompted installer itself: a small Python program that shows its steps in a native window.
+# install.sh / install.ps1 put this folder in ~/.prompted/launcher and run `pixi install --frozen`.
+
+[workspace]
+name = "prompted-installer"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "osx-64", "linux-64", "win-64"]
+
+[dependencies]
+python = "3.12.*"
+pyyaml = "6.*"
+
+# The native window. It draws with the web engine the system already has (WKWebView on macOS,
+# WebView2 on Windows). On Linux the installer opens in a Chrome/Edge app window or the browser.
+[target.osx-arm64.pypi-dependencies]
+pywebview = "==6.1"
+
+[target.osx-64.pypi-dependencies]
+pywebview = "==6.1"
+
+[target.win-64.pypi-dependencies]
+pywebview = "==6.1"

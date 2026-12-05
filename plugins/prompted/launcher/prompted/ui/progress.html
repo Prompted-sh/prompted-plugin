@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prompted install</title>
+<!-- The Prompted install, as a card. Two homes, one file:
+     - inside the buyer's agent app, as an MCP App served by the Prompted plugin (ui://prompted/progress.html):
+       it draws what its tool result says (structuredContent.view): "outline", every step before the install
+       starts; "step", one small card for the step that just started; "result", every step with its check, or
+       where it stopped. The app gives a drawn card no way to hear from the plugin again, so the chat shows
+       the install as this sequence of cards;
+     - in a browser tab, served by the installer itself (/progress.html#key): it reads /api/state.
+     The plugin's build inlines the MCP Apps SDK where the marker below is. -->
+<style>
+:root{--ink:#0A0A0A;--i80:#2B2B2E;--i60:#5C5C63;--i40:#8E8E95;--line:#E7E7EA;--blue:#3D5AFE;--b50:#EEF1FF;--b25:#F6F8FF;--white:#fff;--ok:#3D5AFE}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:transparent}
+body{font:15px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--i80);-webkit-font-smoothing:antialiased}
+.card{background:var(--white);border:1px solid var(--line);border-radius:22px;padding:20px 20px 16px;overflow:hidden;position:relative}
+/* Nothing shows until the card knows which view it is: no "Getting ready" flashing before a step card. */
+body:not(.ready) .card{display:none}
+body.page{background:linear-gradient(180deg,#EEF1FF 0%,#fff 340px);min-height:100vh;padding:48px 16px}
+/* Inside an agent's chat the app draws the frame: no second border inside it. */
+body.app .card{border:0;border-radius:0}
+body.page .card{max-width:620px;margin:0 auto;box-shadow:0 24px 60px -30px rgba(61,90,254,.35)}
+.top{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.mark{width:34px;height:34px;flex:none}
+.who{flex:1 1 160px;min-width:0}
+.label{font-size:12.5px;color:var(--i60);font-weight:500}
+h1{font:600 20px/1.2 "Inter Tight",Inter,system-ui,sans-serif;letter-spacing:-.02em;color:var(--ink);margin:2px 0 0;text-wrap:balance}
+h1 .dot{color:var(--blue)}
+.count{font-variant-numeric:tabular-nums;font-size:13px;color:var(--i60);white-space:nowrap}
+.bar{height:8px;border-radius:9px;background:var(--b50);margin:16px 0 6px;overflow:hidden;position:relative}
+.bar b{position:absolute;inset:0 auto 0 0;width:0;border-radius:9px;background:linear-gradient(90deg,#3D5AFE,#6E86FF);transition:width .9s cubic-bezier(.2,.8,.2,1)}
+.bar b::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-100%);animation:shine 1.8s infinite}
+.done .bar b::after,.failed .bar b::after{display:none}
+@keyframes shine{to{transform:translateX(100%)}}
+.now{font-size:13px;color:var(--i60);min-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ol{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:2px}
+li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 6px;border-radius:12px;transition:background .4s,opacity .5s cubic-bezier(.22,1,.36,1);animation:fade .4s both}
+li.wait{opacity:.4}
+li.run{background:var(--b25)}
+.ic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;margin-top:1px;border:1.5px solid var(--line);transition:background-color .35s cubic-bezier(.22,1,.36,1),border-color .35s cubic-bezier(.22,1,.36,1)}
+li.run .ic{border-color:var(--b50);border-top-color:var(--blue);animation:spin .9s linear infinite}
+li.done .ic{background:var(--blue);border-color:var(--blue);animation:pop .4s cubic-bezier(.22,1,.36,1)}
+li.done .ic svg{opacity:1}
+/* The tick draws itself once the circle has filled: stroke offset from 1 to 0, ease-out. */
+li.done .ic path{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .45s .12s cubic-bezier(.22,1,.36,1) forwards}
+li.fail .ic{border-color:var(--ink);background:var(--ink)}
+.ic svg{width:12px;height:12px;opacity:0}
+li.fail .ic svg{opacity:1}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pop{from{transform:scale(.6)}}
+@keyframes draw{to{stroke-dashoffset:0}}
+.t{font-weight:600;color:var(--ink);font-size:14.5px}
+.d{font-size:12.5px;color:var(--i60);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+li.fail .d{white-space:normal;color:var(--ink)}
+.s{font-size:12.5px;color:var(--i40);font-variant-numeric:tabular-nums;padding-top:2px}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}}
+.end{display:none;align-items:center;flex-wrap:wrap;gap:10px 12px;margin-top:14px;padding:12px 14px;border-radius:14px;background:var(--b25);border:1px solid #D9E0FF;animation:fade .5s both}
+.done .end,.failed .end{display:flex}
+.failed .end{background:#fff;border-color:var(--ink)}
+.end .big{width:34px;height:34px;border-radius:50%;background:var(--blue);display:grid;place-items:center;flex:none}
+.failed .end .big{background:var(--ink)}
+.end .no,.failed .end .ok{display:none}
+.failed .end .no{display:block}
+.end p{margin:0;font-size:14px;color:var(--ink);flex:1 1 180px;min-width:0}
+.go{margin-left:auto;flex:none;background:var(--blue);color:#fff;border:0;border-radius:999px;padding:9px 16px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;min-height:40px;text-decoration:none;display:none}
+.done .go{display:inline-flex;align-items:center}
+.go:hover{filter:brightness(1.08)}
+.end code{white-space:nowrap;font:13px ui-monospace,Menlo,monospace;background:var(--white);border:1px solid var(--line);padding:1px 6px;border-radius:6px}
+.foot{margin-top:12px;font-size:12px;color:var(--i40)}
+.app .go{display:none!important}
+/* outline: the whole install before it starts, nothing checked yet */
+.v-outline .bar,.v-outline .now{display:none}
+.v-outline li.wait{opacity:.62}
+.v-outline ol{margin-top:14px}
+/* result: the ticks draw one after another */
+.v-result li.done .ic{animation-delay:calc(var(--i) * 90ms);animation-fill-mode:both}
+.v-result li.done .ic path{animation-delay:calc(var(--i) * 90ms + .12s)}
+/* welcome: once, in the first conversation after the plugin is added */
+.hello{display:none;margin-top:14px;gap:10px}
+.v-welcome .hello{display:grid;animation:fade .4s both}
+.v-welcome .bar,.v-welcome .now,.v-welcome ol,.v-welcome .end,.v-welcome .count{display:none!important}
+.hello p{margin:0;font-size:14px;color:var(--i80)}
+.hello .first{font-size:13px;color:var(--ink);padding:10px 12px;border-radius:12px;background:var(--b25);border:1px solid #D9E0FF}
+.hello .first:empty{display:none}
+/* step: one small card for the step that just started */
+.stepcard{display:none;grid-template-columns:34px minmax(0,1fr);gap:12px;align-items:start}
+.v-step .stepcard{display:grid;animation:fade .4s both}
+.v-step .top,.v-step .bar,.v-step .now,.v-step ol,.v-step .end,.v-step .foot{display:none!important}
+.num{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--b50);color:var(--blue);font:600 13px/1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;margin-top:2px}
+.stepcard.fail .num{background:var(--ink);color:#fff}
+.of{font-size:12px;color:var(--i60);font-weight:500}
+.stepcard h2{font:600 16px/1.3 "Inter Tight",Inter,system-ui,sans-serif;letter-spacing:-.01em;color:var(--ink);margin:1px 0 2px}
+.stepcard p{margin:0;font-size:13px;color:var(--i60)}
+.stepcard.fail p{color:var(--ink)}
+body.app.v-step .card{padding:14px 16px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}li.done .ic path{stroke-dashoffset:0}}
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="top">
+    <svg class="mark" viewBox="0 0 256 256" aria-hidden="true"><path fill="#0A0A0A" d="M60 0H196A60 60 0 0 1 256 60V196A60 60 0 0 1 196 256H60A60 60 0 0 1 0 196V60A60 60 0 0 1 60 0Z"/><path fill="#fff" fill-rule="evenodd" d="M35 68A16 16 0 0 1 51 52H97A62 62 0 1 1 67 168.26V188A16 16 0 0 1 35 188ZM97 84A30 30 0 1 0 97 144A30 30 0 1 0 97 84Z"/><path fill="#3D5AFE" d="M177 146H217A4 4 0 0 1 221 150V170A4 4 0 0 1 217 174H177A4 4 0 0 1 173 170V150A4 4 0 0 1 177 146Z"/></svg>
+    <div class="who"><div class="label" id="label">Prompted</div><h1 id="title"></h1></div>
+    <span class="count" id="count"></span>
+  </div>
+  <div class="bar"><b id="fill"></b></div>
+  <div class="now" id="now"></div>
+  <ol id="steps"></ol>
+  <div class="end" id="end"><span class="big"><svg class="ok" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><svg class="no" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></span><p id="endText"></p><a class="go" id="go" href="#" target="_blank" rel="noopener"></a></div>
+  <div class="hello" id="hello"><p id="helloText"></p><p class="first" id="helloFirst"></p></div>
+  <div class="foot" id="foot"></div>
+  <div class="stepcard" id="stepcard"><span class="num" id="num"></span><div><div class="of" id="of"></div><h2 id="stitle"></h2><p id="sdetail"></p></div></div>
+</div>
+<script>/*__MCP_EXT_APPS__*/</script>
+<script>
+{
+  const T = {
+    en: {
+      label: "Prompted installer", ready: "Getting ready", installing: (n) => `Installing ${n || "your workflow"}`,
+      installed: (n) => `${n || "Your workflow"} is ready`, failed: "The install stopped", of: (a, b) => `${a} of ${b}`,
+      foot: "Runs on its own in ~/.prompted. You can keep chatting.",
+      done: (cmd) => `Installed and checked. Your agent continues here with <code>${cmd}</code>.`,
+      fail: (e) => `Something went wrong: ${e}. Ask your agent to try again.`, waiting: "Waiting for the installer",
+      go: (cmd) => `Start ${cmd}`,
+      steps: (n) => `${n} steps`, step: (a, b) => `Step ${a} of ${b}`,
+      outline: "Runs on its own in ~/.prompted. Each step gets its own card below as it starts.",
+      stopped: (a, b) => `Stopped after ${a} of ${b} steps.`,
+      welcome: "Prompted is installed", welcomeText: "Your agent can now install the workflows you buy on prompted.sh, right here in the chat. You follow each install in cards like this one.",
+      welcomeFirst: "The first install opens a Prompted page in your browser: click Allow there to connect this computer to your account.",
+      welcomeFoot: "Workflows install on this computer, in ~/.prompted.",
+    },
+    it: {
+      label: "Installazione Prompted", ready: "Preparazione", installing: (n) => `Installo ${n || "il tuo workflow"}`,
+      installed: (n) => `${n || "Il tuo workflow"} è pronto`, failed: "L'installazione si è fermata", of: (a, b) => `${a} di ${b}`,
+      foot: "Lavora da sola in ~/.prompted. Puoi continuare a scrivere.",
+      done: (cmd) => `Installato e verificato. Il tuo agente continua qui con <code>${cmd}</code>.`,
+      fail: (e) => `Qualcosa è andato storto: ${e}. Chiedi al tuo agente di riprovare.`, waiting: "In attesa dell'installer",
+      go: (cmd) => `Avvia ${cmd}`,
+      steps: (n) => `${n} passaggi`, step: (a, b) => `Passaggio ${a} di ${b}`,
+      outline: "Lavora da sola in ~/.prompted. Ogni passaggio compare qui sotto, nella sua scheda, quando parte.",
+      stopped: (a, b) => `Fermata dopo ${a} passaggi su ${b}.`,
+      welcome: "Prompted è installato", welcomeText: "Il tuo agente ora può installare i workflow che acquisti su prompted.sh, direttamente qui in chat. Segui ogni installazione in schede come questa.",
+      welcomeFirst: "La prima installazione apre una pagina di Prompted nel browser: clicca Consenti per collegare questo computer al tuo account.",
+      welcomeFoot: "I workflow si installano su questo computer, in ~/.prompted.",
+    },
+  };
+  const NAMES = {
+    it: { prepare: "Preparazione", download: "Scarica il workflow", runtime: "Installa gli strumenti", agents: "Aggiungi le skill al tuo agente",
+          motion: "Motore delle grafiche animate", link: "Rendi tutto raggiungibile", check: "Controlla la configurazione" },
+  };
+  const DETAILS = {
+    it: { prepare: "L'installer dentro il plugin Prompted, con il suo Python.", download: "Scarica questa versione e ne controlla lo SHA-256.",
+          runtime: "Python, ffmpeg e Node.js, in una cartella tutta loro. Niente a livello di sistema.",
+          agents: "Copia le skill in ogni agente AI trovato su questo computer.", motion: "Installa i pacchetti Remotion con cui si generano le grafiche animate.",
+          link: "Mette i comandi dove il tuo agente li cerca.",
+          check: "Avvia ogni nuovo strumento e lo controlla. macOS controlla i programmi nuovi al primo avvio, quindi può volerci un minuto, una volta sola." },
+  };
+  const tname = (step) => (NAMES[lang] && NAMES[lang][step.id]) || step.title;
+  const tdetail = (step) => (DETAILS[lang] && DETAILS[lang][step.id]) || step.detail || "";
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+  let lang = "en";
+  // Which agent app the card is in, for the link that starts the workflow in a new session.
+  let host = "claude";
+  // The installer's own lines are for its log: commands and paths stay out of the card.
+  const human = (line, detail) => (!line || /^\$ |\/Users\/|\/home\/|~\/|\\/.test(line) ? detail || "" : line);
+
+  function welcome(s) {
+    lang = s.lang === "it" ? "it" : lang;
+    const t = T[lang];
+    document.body.className = document.body.className.replace(/\bv-\S+/g, "").trim() + " v-welcome ready";
+    $("label").textContent = t.label;
+    $("title").innerHTML = esc(t.welcome) + '<span class="dot">.</span>';
+    $("helloText").textContent = t.welcomeText;
+    $("helloFirst").textContent = s.connected ? "" : t.welcomeFirst;
+    $("foot").textContent = t.welcomeFoot;
+  }
+
+  function render(s) {
+    if (s && s.view === "welcome") return welcome(s);
+    if (!s || !s.steps) return;
+    lang = s.lang === "it" ? "it" : lang;
+    const t = T[lang];
+    const view = s.view || "live";
+    document.body.className = document.body.className.replace(/\bv-\S+/g, "").trim() + ` v-${view} ready`;
+    if (view === "step" && s.step) {
+      const st = s.step;
+      const failed = st.status === "fail";
+      $("stepcard").classList.toggle("fail", failed);
+      $("num").textContent = st.number;
+      $("of").textContent = t.step(st.number, st.total);
+      $("stitle").textContent = tname(st);
+      $("sdetail").textContent = failed ? st.error || "" : tdetail(st);
+      return;
+    }
+    // The outline is the install before it starts: every step listed, none checked.
+    if (view === "outline") s = { ...s, phase: "installing", done: 0, steps: s.steps.map((x) => ({ ...x, status: "wait", seconds: null })) };
+    const name = s.workflow && s.workflow.name;
+    const card = $("card");
+    card.classList.toggle("done", s.phase === "installed");
+    card.classList.toggle("failed", s.phase === "failed");
+    $("label").textContent = t.label;
+    $("title").innerHTML = esc(s.phase === "installed" ? t.installed(name) : s.phase === "failed" ? t.failed : s.phase === "preparing" && view === "live" ? t.ready : t.installing(name)) + '<span class="dot">.</span>';
+    $("count").textContent = view === "outline" ? t.steps(s.total) : t.of(s.done, s.total);
+    $("foot").textContent = view === "outline" ? t.outline : t.foot;
+    // Partial credit for the running step, so the bar keeps moving through long steps.
+    const running = s.steps.find((x) => x.status === "run");
+    const part = running ? (typeof running.progress === "number" ? running.progress : 0.35) : 0;
+    $("fill").style.width = `${Math.max(4, Math.min(100, ((s.done + part) / Math.max(1, s.total)) * 100))}%`;
+    $("now").textContent = running ? human(running.line, tdetail(running)) : "";
+    const list = $("steps");
+    const rows = {};
+    for (const li of list.children) rows[li.dataset.id] = li;
+    s.steps.forEach((step, i) => {
+      let li = rows[step.id];
+      if (!li) { li = document.createElement("li"); li.dataset.id = step.id; li.innerHTML = '<span class="ic"></span><div><div class="t"></div><div class="d"></div></div><span class="s"></span>'; }
+      delete rows[step.id];
+      if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null);
+      const status = step.status || "wait";
+      if (li.className !== status) { li.className = status; li.querySelector(".ic").innerHTML = status === "fail" ? CROSS : CHECK; }
+      li.style.setProperty("--i", i);
+      li.querySelector(".t").textContent = tname(step);
+      li.querySelector(".d").textContent = status === "fail" ? step.error || "" : status === "run" ? human(step.line, tdetail(step)) : tdetail(step);
+      li.querySelector(".s").textContent = step.seconds != null && status !== "wait" ? `${step.seconds}s` : "";
+    });
+    for (const li of Object.values(rows)) li.remove();
+    const runs = s.first_run || {};
+    const first = (host === "codex" ? runs.codex : runs.claude) || runs.other || "/yt-setup";
+    $("endText").innerHTML = s.phase === "failed" ? esc(`${t.stopped(s.done, s.total)} ${t.fail(s.error || "")}`) : t.done(esc(first));
+    const go = $("go");
+    go.textContent = t.go(first);
+    go.dataset.cmd = first;
+    go.href = host === "codex" ? `codex://new?prompt=${encodeURIComponent(first)}` : `claude://code/new?q=${encodeURIComponent(first)}`;
+  }
+
+  const finished = (s) => s && (s.phase === "installed" || s.phase === "failed");
+
+  // Inside an agent app: the MCP Apps bridge.
+  if (window.McpExtApps && window.parent !== window) {
+    document.body.classList.add("app"); // the agent starts the workflow itself: no button
+    const app = new window.McpExtApps.App({ name: "Prompted install", version: "0.1.0" }, {}, { autoResize: true });
+    app.ontoolinput = (p) => { if (p && p.arguments && p.arguments.lang) lang = p.arguments.lang === "it" ? "it" : "en"; };
+    // Each card draws once, from its own tool result.
+    app.ontoolresult = (p) => { if (p && p.structuredContent) render(p.structuredContent); };
+    // The workflow starts in this same conversation; a new session only if the app can't take a message.
+    $("go").onclick = (e) => {
+      e.preventDefault();
+      const cmd = $("go").dataset.cmd || "/yt-setup";
+      app.sendMessage({ role: "user", content: [{ type: "text", text: cmd }] })
+        .catch(() => app.openLink({ url: $("go").href }).catch(() => {}));
+    };
+    app.connect().then(() => {
+      const who = (app.getHostVersion() || {}).name || "";
+      if (/codex|openai|chatgpt/i.test(who)) host = "codex";
+    });
+  } else {
+    // In a browser tab, served by the installer: its own state, with the window's key from the address.
+    document.body.classList.add("page");
+    const key = location.hash.slice(1);
+    const tick = async () => {
+      let state = null;
+      try { state = await (await fetch("/api/state", { headers: { "X-Prompted-Key": key } })).json(); } catch (e) {}
+      if (state && state.tasks) {
+        const steps = [{ id: "prepare", title: "Get ready", detail: "The installer inside the Prompted plugin, with its own Python.", status: "done" }].concat(state.tasks);
+        const done = steps.filter((x) => x.status === "done").length;
+        render({ phase: state.code_error ? "failed" : state.phase === "ready" ? "starting" : state.phase, error: state.code_error, lang: state.lang,
+                 workflow: state.workflow, steps, done, total: steps.length, check: state.check, first_run: state.first_run });
+        if (state.phase === "installed" || state.phase === "failed") return;
+      } else {
+        $("now").textContent = T[lang].waiting;
+        document.body.classList.add("ready");
+      }
+      setTimeout(tick, 1000);
+    };
+    tick();
+  }
+}
+</script>
+</body>
+</html>

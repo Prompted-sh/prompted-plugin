@@ -1,0 +1,14 @@
+{
+  "name": "prompted",
+  "version": "0.4.3",
+  "description": "Installs the AI workflows you bought on prompted.sh, with progress shown in the chat. No terminal, no installer window.",
+  "author": {
+    "name": "Prompted",
+    "url": "https://prompted.sh"
+  },
+  "homepage": "https://prompted.sh",
+  "privacyPolicyUrl": "https://prompted.sh/privacy",
+  "icon": ".claude-plugin/icon.png",
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json"
+}

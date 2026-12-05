@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "prompted": {
+      "command": "/usr/bin/perl",
+      "args": [
+        "./bin/prompted-mcp.pl"
+      ],
+      "cwd": "."
+    }
+  }
+}
