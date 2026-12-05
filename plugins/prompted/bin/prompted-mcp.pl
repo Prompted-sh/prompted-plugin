@@ -29,7 +29,7 @@ my $RUN = "$ROOT/run";
 # so the chat shows the install as a sequence of cards.
 my $UI_URI = "ui://prompted/progress.html";
 my $UI_MIME = "text/html;profile=mcp-app";
-my $VERSION = "0.4.3";
+my $VERSION = "0.4.4";
 my $JSON = JSON::PP->new->utf8->canonical;
 
 $| = 1;
@@ -55,22 +55,11 @@ sub site {
     return $site;
 }
 
-# A Vercel preview sits behind Vercel's login: the plugin built for one carries the project's
-# automation bypass secret (scripts/build-plugin.mjs), sent with every request to that site only.
-sub bypass {
-    my $config = slurp("$PLUGIN/site.json");
-    my $secret = $config ? eval { $JSON->decode($config)->{bypass} } : undef;
-    return defined $secret && $secret =~ /^[A-Za-z0-9_-]+$/ ? $secret : undef;
-}
-# The installer (Python) reads it from here.
-$ENV{PROMPTED_SITE_BYPASS} = bypass() if bypass();
-
-# curl's header arguments for the site: the preview bypass, and the login if given. They go in a
-# file (0600, removed after the call), so the secrets are not on curl's command line.
+# curl's header arguments for the site: the login, if given. It goes in a file (0600, removed
+# after the call), so the token is not on curl's command line.
 sub site_headers {
     my ($token) = @_;
     my @lines;
-    push @lines, "x-vercel-protection-bypass: " . bypass() if bypass();
     push @lines, "Authorization: Bearer $token" if $token;
     return () unless @lines;
     my $file = "$RUN/.headers-$$";
@@ -495,10 +484,7 @@ sub login_then_install {
     print $fh "$r->{url}\n";
     close $fh;
     set_stage("login");
-    # On a preview, the browser gets the bypass too, as a cookie (Vercel sets it from these parameters).
-    my $open = $r->{url};
-    $open .= ($open =~ /\?/ ? "&" : "?") . "x-vercel-protection-bypass=" . bypass() . "&x-vercel-set-bypass-cookie=true" if bypass();
-    system($^O eq "darwin" ? "open" : "xdg-open", $open);
+    system($^O eq "darwin" ? "open" : "xdg-open", $r->{url});
     my $pid = fork();
     die "Cannot start the login: $!\n" unless defined $pid;
     if ($pid == 0) {

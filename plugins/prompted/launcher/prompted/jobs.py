@@ -9,7 +9,6 @@ import tempfile
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 import zipfile
 
@@ -18,25 +17,6 @@ from . import paths, system
 
 LOG_LINES = 600
 
-
-
-def _bypass_preview(site):
-    """A Vercel preview sits behind Vercel's login: the Prompted plugin built for one passes its bypass
-    secret in PROMPTED_SITE_BYPASS, and every request to that site (and only to it) carries it."""
-    secret = os.environ.get("PROMPTED_SITE_BYPASS")
-    if not secret:
-        return
-    host = urllib.parse.urlsplit(site).netloc
-
-    class Bypass(urllib.request.BaseHandler):
-        def http_request(self, request):
-            if urllib.parse.urlsplit(request.full_url).netloc == host:
-                request.add_header("X-vercel-protection-bypass", secret)
-            return request
-
-        https_request = http_request
-
-    urllib.request.install_opener(urllib.request.build_opener(Bypass))
 
 class Task:
     def __init__(self, tid, title, detail, run):
@@ -60,7 +40,6 @@ class Installer:
 
     def __init__(self, site, token=None, local_zip=None, local_manifest=None, lang="en"):
         self.site = (site or "https://prompted.sh").rstrip("/")
-        _bypass_preview(self.site)
         self.token, self.local_zip, self.local_manifest = token, local_zip, local_manifest
         self.lang = lang if lang in ("en", "it") else "en"
         self.lock = threading.Lock()
