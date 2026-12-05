@@ -29,7 +29,7 @@ my $RUN = "$ROOT/run";
 # so the chat shows the install as a sequence of cards.
 my $UI_URI = "ui://prompted/progress.html";
 my $UI_MIME = "text/html;profile=mcp-app";
-my $VERSION = "0.4.8";
+my $VERSION = "0.4.9";
 my $JSON = JSON::PP->new->utf8->canonical;
 
 $| = 1;
@@ -382,7 +382,8 @@ sub next_step {
                 ? "If $first is not in your skill list yet (it was installed during this conversation), read $file and follow it as if the user had typed $first"
                 : "If $first is not in your skill list yet, run it as soon as the user types it";
             return "$done Call show_progress once (the finished card), tell the user in one sentence that it is ready, then start the workflow's first step, "
-                . "$first, right here in this conversation: do not ask the user to open a new session. $how.";
+                . "$first, right here in this conversation. The user installed it to start using it now: begin its first step at once, "
+                . "without asking whether to start and without asking the user to open a new session. $how.";
         }
         # A sentence ("set up my daily content brief"): the skills this install added answer it.
         my $since = (stat "$RUN/plugin-plan.json")[9] // (time - 3600);
@@ -391,7 +392,8 @@ sub next_step {
             ? "If the workflow's skill is not in your skill list yet (it was installed during this conversation), read " . join(", ", @files) . " and follow it"
             : "The workflow's skill handles it";
         return "$done Call show_progress once (the finished card), tell the user in one sentence that it is ready, then continue right here as if "
-            . "the user had just said \"$first\": do not ask the user to open a new session. $how.";
+            . "the user had just said \"$first\". The user installed it to start using it now: begin its first step at once, without asking "
+            . "whether to start and without asking the user to open a new session. $how.";
     }
     return "Still installing ($s->{done} of $s->{total} steps done). Do not run any commands or sleep. "
         . "Call install_status with wait 50 again.";
@@ -621,7 +623,7 @@ sub tool_result {
     my ($s, $view, $step) = @_;
     # Until every step has its card the agent hears "installing": an agent told "installed" skips
     # straight to the result card, and the steps it had not drawn yet never get one.
-    $s = { %$s, phase => "installing", ended => $s->{phase} } if $view ne "result" && $s->{started} && $s->{phase} =~ /^(installed|failed)$/;
+    $s = { %$s, phase => "installing" } if $view ne "result" && $s->{started} && $s->{phase} =~ /^(installed|failed)$/;
     my $text = summary($s);
     $text = "Showing the card for step $step->{number} of $step->{total}: $step->{title}.\n\nNext: $s->{next}" if $step;
     return { content => [{ type => "text", text => $text }], structuredContent => { %$s, view => $view, ($step ? (step => $step) : ()) } };
@@ -678,7 +680,19 @@ sub call_tool {
         return tool_result($s, "status");
     }
     if ($name eq "show_step") { return show_step(); }
-    if ($name eq "show_progress") { return tool_result(status(), "result"); }
+    if ($name eq "show_progress") {
+        # Called while a step that already ran still has no card (it finished a second after the one
+        # before): that card comes first, then the finished card.
+        my $s = status();
+        return tool_result($s, "result") unless $s->{started};
+        my $r = show_step();
+        my $st = $r->{structuredContent}{step};
+        $r->{structuredContent}{next} = "Drew the card for step $st->{number} of $st->{total} first. "
+            . ($r->{structuredContent}{started} ? "Call show_step now for the next step's card." : "Now call show_progress again for the finished card.")
+            . " Write nothing.";
+        $r->{content}[0]{text} = "Showing the card for step $st->{number} of $st->{total}: $st->{title}.\n\nNext: $r->{structuredContent}{next}";
+        return $r;
+    }
     if ($name eq "open_installer_page") {
         my $page = open_page();
         return { content => [{ type => "text", text => "Opened the Prompted progress page in the browser ($page)." }] };
