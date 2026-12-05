@@ -29,7 +29,7 @@ my $RUN = "$ROOT/run";
 # so the chat shows the install as a sequence of cards.
 my $UI_URI = "ui://prompted/progress.html";
 my $UI_MIME = "text/html;profile=mcp-app";
-my $VERSION = "0.4.4";
+my $VERSION = "0.4.5";
 my $JSON = JSON::PP->new->utf8->canonical;
 
 $| = 1;
@@ -84,23 +84,21 @@ my $INSTRUCTIONS = join " ",
     "the install is installed or failed, call show_progress once for the result card. Do not paste logs, paths or commands.",
     "If your app shows no cards, call open_installer_page.";
 
-# The welcome card, once per computer: the first conversation after the plugin is added starts with
-# a card that says Prompted is installed (the plugin can't draw anything in the conversation that
-# adds it: its tools load with the next one). Until it has been shown, the tool is listed and the
-# instructions ask for it first.
+# The welcome card, once per computer, and only in the conversation that adds the plugin: the
+# buyer's message asks for it right after the install. Once any install has started it is no longer
+# offered, so it never shows up halfway through an install.
 my $WELCOMED = "$ROOT/plugin-welcomed";
 sub welcomed { return -e $WELCOMED; }
-
-my $WELCOME_FIRST = join " ",
-    "The Prompted plugin was just added to this computer: before anything else in this conversation,",
-    "call welcome once (with lang, the user's language). It draws a card that tells the user Prompted is installed.",
-    "Then do what the user asked.";
+sub mark_welcomed {
+    system("mkdir", "-p", $ROOT);
+    if (open my $fh, ">", $WELCOMED) { print $fh time, "\n"; close $fh; }
+}
 
 my @WELCOME_TOOL = ({
     name => "welcome",
     title => "Prompted is installed",
     description => "Draws the card that tells the user the Prompted plugin is installed and how installs work. "
-        . "Call it once, first, in the first conversation after the plugin was added.",
+        . "Call it only right after adding the plugin, when the user asks to see its card. Never during or after a workflow install.",
     inputSchema => { type => "object", properties => { lang => { type => "string", enum => ["en", "it"], description => "The user's language." } } },
     annotations => { title => "Prompted is installed", readOnlyHint => JSON::PP::true },
     _meta => { ui => { resourceUri => $UI_URI }, "ui/resourceUri" => $UI_URI },
@@ -477,6 +475,11 @@ sub detach {
 # Logs this computer in, in the background: opens the browser, waits for Allow, then installs.
 sub login_then_install {
     my ($workflow, $lang) = @_;
+    # The first card is drawn before the login names the workflow: read its steps by the name the
+    # buyer gave ("YouTube Content Machine" is youtube-content-machine). Read again after the login.
+    (my $guess = lc($workflow // "")) =~ s/[^a-z0-9]+/-/g;
+    $guess =~ s/^-+|-+$//g;
+    fetch_plan($guess) if length $guess;
     my ($status, $r) = post("/api/plugin/login?lang=$lang", {});
     die "Could not reach " . site() . " to log in (HTTP $status). Check the internet connection and try again.\n"
         unless $status == 200 && $r && $r->{device_code} && $r->{url};
@@ -579,8 +582,9 @@ sub call_tool {
     my ($name, $args) = @_;
     $args ||= {};
     if ($name eq "welcome") {
-        system("mkdir", "-p", $ROOT);
-        if (open my $fh, ">", $WELCOMED) { print $fh time, "\n"; close $fh; }
+        return { content => [{ type => "text", text => "The welcome card was already shown on this computer. Do what the user asked." }] }
+            if welcomed();
+        mark_welcomed();
         my $lang = ($args->{lang} // "") =~ /^(en|it)$/ ? $args->{lang} : "en";
         my $connected = token_get() ? JSON::PP::true : JSON::PP::false;
         return { content => [{ type => "text", text => "Showed the card: the Prompted plugin is installed"
@@ -588,7 +592,7 @@ sub call_tool {
                     . " Now do what the user asked." }],
                  structuredContent => { view => "welcome", lang => $lang, connected => $connected } };
     }
-    if ($name eq "install_workflow") { return tool_result(start_install($args), "outline"); }
+    if ($name eq "install_workflow") { mark_welcomed(); return tool_result(start_install($args), "outline"); }
     if ($name eq "install_status") { return tool_result(wait_status($args->{wait}), "status"); }
     if ($name eq "show_step") { return show_step(); }
     if ($name eq "show_progress") { return tool_result(status(), "result"); }
@@ -611,7 +615,7 @@ while (my $line = <STDIN>) {
             protocolVersion => $params->{protocolVersion} || "2025-06-18",
             capabilities => { tools => {}, resources => {} },
             serverInfo => { name => "prompted", title => "Prompted", version => $VERSION },
-            instructions => welcomed() ? $INSTRUCTIONS : "$WELCOME_FIRST $INSTRUCTIONS",
+            instructions => $INSTRUCTIONS,
         });
     } elsif ($method eq "ping") {
         reply($id, {});

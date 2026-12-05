@@ -7,8 +7,6 @@ description: Install a workflow bought on prompted.sh. Use when the user asks to
 
 The Prompted plugin installs workflows for the user. You never run shell commands for it.
 
-0. If the `prompted` MCP server has a `welcome` tool, the plugin was just added: call it once first,
-   with `lang` set to the user's language. It draws a card that says Prompted is installed.
 1. Call the `install_workflow` tool of the `prompted` MCP server with `workflow` set to the
    workflow's name as the user said it, and `lang` set to the language the user writes in (`en` or
    `it`). If the user pasted a long install code (two parts joined by a dot), pass it as `code`.
