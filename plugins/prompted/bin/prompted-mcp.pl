@@ -29,7 +29,7 @@ my $RUN = "$ROOT/run";
 # so the chat shows the install as a sequence of cards.
 my $UI_URI = "ui://prompted/progress.html";
 my $UI_MIME = "text/html;profile=mcp-app";
-my $VERSION = "0.4.6";
+my $VERSION = "0.4.7";
 my $JSON = JSON::PP->new->utf8->canonical;
 
 $| = 1;
@@ -198,7 +198,7 @@ my %PREP = (
 # check if the manifest has one.
 my %STEP = (
     download => { title => "Download the workflow", detail => "Fetches this release and checks its SHA-256." },
-    runtime => { title => "Install the tools", detail => "Python, in its own folder. Nothing system-wide." },
+    runtime => { title => "Install the tools", detail => "The tools the workflow runs on, in their own folder. Nothing system-wide." },
     link => { title => "Make it findable", detail => "Puts the commands where your agent looks for them." },
     check => { title => "Check the setup", detail => "Starts each new tool and checks it. macOS looks at new programs the first time they run, so this can take a minute, once." },
 );
@@ -279,8 +279,7 @@ sub planned_steps {
     my $p = plan();
     my @ids = ("download", "runtime");
     my @steps = map { { id => $_, %{ $STEP{$_} } } } @ids;
-    $steps[1]{detail} = tools_detail($p->{tools});
-    $steps[1]{tools} = $p->{tools} if $p->{tools};
+    if ($p->{tools}) { $steps[1]{detail} = tools_detail($p->{tools}); $steps[1]{tools} = $p->{tools}; }
     push @steps, @{ $p->{steps} || [] };
     push @steps, { id => "link", %{ $STEP{link} } };
     push @steps, { id => "check", %{ $STEP{check} } } if $p->{check};
@@ -329,7 +328,7 @@ sub status {
     my $plan = plan();
     $out{workflow} ||= { name => $plan->{name} } if $plan->{name};
     # The installer names the same tools for every workflow: say what this one puts in place.
-    for my $step (grep { $_->{id} eq "runtime" } @steps) {
+    for my $step (grep { $_->{id} eq "runtime" && $plan->{tools} } @steps) {
         $step->{detail} = tools_detail($plan->{tools});
         $step->{tools} = $plan->{tools} if $plan->{tools};
     }
@@ -588,6 +587,10 @@ sub start_install {
     if (length $pasted) {
         die "That install code does not look right. Copy it again from the library page on prompted.sh.\n"
             unless $pasted =~ /^[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+$/;
+        # The code names its workflow (the site checks it): its steps go on the first card.
+        (my $payload = (split /\./, $pasted)[0]) =~ tr{-_}{+/};
+        my $claims = eval { require MIME::Base64; $JSON->decode(MIME::Base64::decode_base64($payload)) };
+        fetch_plan($claims->{s}) if ref $claims eq "HASH" && ($claims->{s} // "") =~ /^[a-z0-9-]+$/;
         return launch($pasted, $lang);
     }
     if (my $token = token_get()) {
