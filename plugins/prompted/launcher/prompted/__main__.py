@@ -6,6 +6,7 @@
 import argparse
 import os
 import sys
+import threading
 
 from . import jobs, server
 
@@ -31,11 +32,13 @@ def main():
             parser.error("pass --token, or --zip with --manifest")
         installer = jobs.Installer(args.site, token=args.token, local_zip=args.zip,
                                    local_manifest=args.manifest, lang=args.lang)
+        stop = threading.Event()
         if os.environ.get("PROMPTED_AUTOSTART"):
             # Started by the Prompted plugin's MCP server: the buyer already asked their agent to
-            # install, so there is no Install button to wait for. Progress is read from /api/state.
-            jobs.autostart(installer)
-        server.serve(installer, "install")
+            # install, so there is no Install button to wait for. Progress is read from /api/state,
+            # and the installer ends by itself once the install is over.
+            jobs.autostart(installer, stop)
+        server.serve(installer, "install", stop)
         return 0
 
     if args.command == "demo":

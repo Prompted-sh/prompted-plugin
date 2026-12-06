@@ -9,7 +9,6 @@ import tempfile
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 import zipfile
 
@@ -18,25 +17,6 @@ from . import paths, system
 
 LOG_LINES = 600
 
-
-
-def _bypass_preview(site):
-    """A Vercel preview sits behind Vercel's login: the Prompted plugin built for one passes its bypass
-    secret in PROMPTED_SITE_BYPASS, and every request to that site (and only to it) carries it."""
-    secret = os.environ.get("PROMPTED_SITE_BYPASS")
-    if not secret:
-        return
-    host = urllib.parse.urlsplit(site).netloc
-
-    class Bypass(urllib.request.BaseHandler):
-        def http_request(self, request):
-            if urllib.parse.urlsplit(request.full_url).netloc == host:
-                request.add_header("X-vercel-protection-bypass", secret)
-            return request
-
-        https_request = http_request
-
-    urllib.request.install_opener(urllib.request.build_opener(Bypass))
 
 class Task:
     def __init__(self, tid, title, detail, run):
@@ -60,7 +40,6 @@ class Installer:
 
     def __init__(self, site, token=None, local_zip=None, local_manifest=None, lang="en"):
         self.site = (site or "https://prompted.sh").rstrip("/")
-        _bypass_preview(self.site)
         self.token, self.local_zip, self.local_manifest = token, local_zip, local_manifest
         self.lang = lang if lang in ("en", "it") else "en"
         self.lock = threading.Lock()
@@ -431,18 +410,26 @@ class Installer:
                 return agent
         return None
 
+    def _connection_text(self, conn, key):
+        """A connection's title, detail or needs in the window's language: the manifest may give an
+        `it:` block with any of them; what it leaves out stays in English."""
+        local = conn.get(self.lang)
+        return (local.get(key) if isinstance(local, dict) else None) or conn.get(key)
+
     def _connection_view(self, conn):
         agent, how = self._connection_agent(conn)
         state = self.connections.get(conn["id"], {})
         app = self._app_agent(conn)
         if app or state.get("confirmed") or state.get("waiting"):
-            return dict(id=conn["id"], title=conn["title"], detail=conn.get("detail"), needs=conn.get("needs"),
+            return dict(id=conn["id"], title=self._connection_text(conn, "title"), detail=self._connection_text(conn, "detail"),
+                        needs=self._connection_text(conn, "needs"),
                         app=app, page=bool((conn.get("pages") or {}).get(app)), opened=state.get("opened", False),
                         waiting=state.get("waiting", False), confirmed=state.get("confirmed", False),
                         confirmed_detail=state.get("confirmed_detail"), agent=agent,
                         prompt=state.get("prompt"), manual=state.get("manual", False),
                         signed_in=state.get("confirmed", False), added=None, busy=False, error=None)
-        return dict(id=conn["id"], title=conn["title"], detail=conn.get("detail"), needs=conn.get("needs"),
+        return dict(id=conn["id"], title=self._connection_text(conn, "title"), detail=self._connection_text(conn, "detail"),
+                        needs=self._connection_text(conn, "needs"),
                     agent=agent, sign_in=(how or {}).get("sign_in"), sign_in_command=(how or {}).get("sign_in_command"),
                     added=state.get("added"), signed_in=state.get("signed_in"), busy=state.get("busy", False),
                     error=state.get("error"))
@@ -739,16 +726,28 @@ def installed():
         return {}
 
 
-def autostart(installer, timeout=120):
+def autostart(installer, stop, timeout=120, linger=None):
     """Starts the install as soon as the install code is checked and the steps are known, without
     waiting for the window's Install button. Used when the Prompted plugin's MCP server runs the
-    installer for the buyer's agent (PROMPTED_AUTOSTART). A bad code is left for the state to report."""
+    installer for the buyer's agent (PROMPTED_AUTOSTART). A bad code is left for the state to report.
+
+    With no window to close, the installer ends on its own once the install is over (installed,
+    failed, or never started): it writes its last state to PROMPTED_STATE_FILE for the plugin to
+    read, stays up `linger` seconds more (PROMPTED_LINGER, default 120) for a progress page still
+    open, then sets `stop`, which ends the installer. No process is left behind."""
+    if linger is None:
+        try:
+            linger = float(os.environ.get("PROMPTED_LINGER", "120"))
+        except ValueError:
+            linger = 120
+    gave_up = threading.Event()
 
     def work():
         deadline = time.time() + timeout
         while time.time() < deadline:
             if installer.code_error:
                 installer.say("Install code refused: %s" % installer.code_error)
+                gave_up.set()
                 return
             if installer.step_tasks_added or not installer.token:
                 installer.say("[plugin] starting the install without the window's button")
@@ -756,5 +755,26 @@ def autostart(installer, timeout=120):
                 return
             time.sleep(0.2)
         installer.say("[plugin] the site did not answer in time; nothing was started")
+        gave_up.set()
+
+    def finish():
+        while installer.phase not in ("installed", "failed") and not gave_up.is_set():
+            time.sleep(0.5)
+        state_file = os.environ.get("PROMPTED_STATE_FILE")
+        if state_file:
+            state = installer.view()
+            state["mode"] = "install"
+            if gave_up.is_set() and installer.phase not in ("installed", "failed"):
+                state["phase"] = "failed"
+                state["code_error"] = state.get("code_error") or "The Prompted site did not answer in time. Try again."
+            temp = state_file + ".tmp"
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(state, handle)
+            os.replace(temp, state_file)
+        installer.say("[plugin] the install is over (%s): the installer ends in %d s" % (installer.phase, linger))
+        time.sleep(linger)
+        stop.set()
 
     threading.Thread(target=work, daemon=True).start()
+    threading.Thread(target=finish, daemon=True).start()

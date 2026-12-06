@@ -18,7 +18,7 @@ chat, with each step shown in a progress card. No terminal and no installer wind
 ## What it contains
 
 - `prompted`: an MCP server that runs on your computer. The first time, it opens a Prompted page in
-  your browser to connect your account, and keeps that login in your keychain. Then it installs the
+  your browser to connect your account, and keeps that login in your system's password store (Keychain, Credential Manager). Then it installs the
   workflow in `~/.prompted`, with no admin rights, and checks what it downloads (pixi against its
   published SHA-256, Python packages against a lockfile).
 - `skills/install`: tells the agent how to use it.
