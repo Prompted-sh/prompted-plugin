@@ -1,0 +1,12 @@
+#!/bin/sh
+# Prompted plugin: starts the plugin's MCP server built for this computer (plugins/prompted-mcp,
+# built into this folder by scripts/build-plugin.mjs). On Windows the agent app runs prompted.exe,
+# next to this file, directly.
+dir=$(dirname "$0")
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) exec "$dir/prompted-darwin-arm64" "$@" ;;
+  Darwin-x86_64) exec "$dir/prompted-darwin-amd64" "$@" ;;
+  Linux-x86_64) exec "$dir/prompted-linux-amd64" "$@" ;;
+esac
+echo "prompted: this computer ($(uname -s) $(uname -m)) is not supported yet." >&2
+exit 1
