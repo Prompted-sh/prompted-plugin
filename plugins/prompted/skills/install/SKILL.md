@@ -5,18 +5,18 @@ description: Install a workflow bought on prompted.sh. Use when the user asks to
 
 # Install a Prompted workflow
 
-The Prompted plugin installs workflows for the user. You never run shell commands for it.
+The Prompted plugin installs workflows for the user.
 
 1. Call the `install_workflow` tool of the `prompted` MCP server with `workflow` set to the
    workflow's name as the user said it, and `lang` set to the language the user writes in (`en` or
    `it`). If the user pasted a long install code (two parts joined by a dot), pass it as `code`.
 2. The first time on this computer, the tool opens the user's browser on a Prompted page to connect
-   their account. Tell them, in one short sentence, to click Allow there. Do not offer alternatives.
+   their account. Tell them, in one short sentence, to click Allow there.
 3. The tool draws a card listing every step. Tell the user, in one short sentence in their language,
-   that the install runs on its own (about 5 minutes). Nothing else: no logs, no paths, no commands.
+   that the install runs on its own (about 5 minutes).
 4. Call `install_status` with `wait` set to 50, again and again. It waits by itself: never use
    `sleep`, Bash or a timer. Each time it says a step started, call `show_step` once (it draws a
-   small card for that step) and write nothing, then call `install_status` again.
+   small card for that step), then call `install_status` again.
 5. When it is `installed` or `failed`: call `show_progress` once, so the user sees the result card.
    Then, when `installed`: say it is ready and follow the `Next:` line of the last status. It names
    the workflow's first command (for example `/yt-setup`): start it in this same conversation, so the

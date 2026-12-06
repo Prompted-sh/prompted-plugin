@@ -79,13 +79,6 @@ li.fail .d{white-space:normal;color:var(--ink)}
 /* result: the ticks draw one after another */
 .v-result li.done .ic{animation-delay:calc(var(--i) * 90ms);animation-fill-mode:both}
 .v-result li.done .ic path{animation-delay:calc(var(--i) * 90ms + .12s)}
-/* welcome: once, in the first conversation after the plugin is added */
-.hello{display:none;margin-top:14px;gap:10px}
-.v-welcome .hello{display:grid;animation:fade .4s both}
-.v-welcome .bar,.v-welcome .now,.v-welcome ol,.v-welcome .end,.v-welcome .count{display:none!important}
-.hello p{margin:0;font-size:14px;color:var(--i80)}
-.hello .first{font-size:13px;color:var(--ink);padding:10px 12px;border-radius:12px;background:var(--b25);border:1px solid #D9E0FF}
-.hello .first:empty{display:none}
 /* step: one small card for the step that just started */
 .stepcard{display:none;grid-template-columns:34px minmax(0,1fr);gap:12px;align-items:start}
 .v-step .stepcard{display:grid;animation:fade .4s both}
@@ -111,7 +104,6 @@ body.app.v-step .card{padding:14px 16px}
   <div class="now" id="now"></div>
   <ol id="steps"></ol>
   <div class="end" id="end"><span class="big"><svg class="ok" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><svg class="no" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg></span><p id="endText"></p><a class="go" id="go" href="#" target="_blank" rel="noopener"></a></div>
-  <div class="hello" id="hello"><p id="helloText"></p><p class="first" id="helloFirst"></p></div>
   <div class="foot" id="foot"></div>
   <div class="stepcard" id="stepcard"><span class="num" id="num"></span><div><div class="of" id="of"></div><h2 id="stitle"></h2><p id="sdetail"></p></div></div>
 </div>
@@ -234,9 +226,6 @@ container holding the app. Specify either width or maxWidth, and either height o
       steps: (n) => `${n} steps`, step: (a, b) => `Step ${a} of ${b}`,
       outline: "Runs on its own in ~/.prompted. Each step gets its own card below as it starts.",
       stopped: (a, b) => `Stopped after ${a} of ${b} steps.`,
-      welcome: "Prompted is installed", welcomeText: "Your agent can now install the workflows you buy on prompted.sh, right here in the chat. You follow each install in cards like this one.",
-      welcomeFirst: "The first install opens a Prompted page in your browser: click Allow there to connect this computer to your account.",
-      welcomeFoot: "Workflows install on this computer, in ~/.prompted.",
     },
     it: {
       label: "Installazione Prompted", ready: "Preparazione", installing: (n) => `Installo ${n || "il tuo workflow"}`,
@@ -250,9 +239,6 @@ container holding the app. Specify either width or maxWidth, and either height o
       steps: (n) => `${n} passaggi`, step: (a, b) => `Passaggio ${a} di ${b}`,
       outline: "Lavora da sola in ~/.prompted. Ogni passaggio compare qui sotto, nella sua scheda, quando parte.",
       stopped: (a, b) => `Fermata dopo ${a} passaggi su ${b}.`,
-      welcome: "Prompted è installato", welcomeText: "Il tuo agente ora può installare i workflow che acquisti su prompted.sh, direttamente qui in chat. Segui ogni installazione in schede come questa.",
-      welcomeFirst: "La prima installazione apre una pagina di Prompted nel browser: clicca Consenti per collegare questo computer al tuo account.",
-      welcomeFoot: "I workflow si installano su questo computer, in ~/.prompted.",
     },
   };
   const NAMES = {
@@ -283,19 +269,7 @@ container holding the app. Specify either width or maxWidth, and either height o
   // The installer's own lines are for its log: commands and paths stay out of the card.
   const human = (line, detail) => (!line || /^\$ |\/Users\/|\/home\/|~\/|\\/.test(line) ? detail || "" : line);
 
-  function welcome(s) {
-    lang = s.lang === "it" ? "it" : lang;
-    const t = T[lang];
-    document.body.className = document.body.className.replace(/\bv-\S+/g, "").trim() + " v-welcome ready";
-    $("label").textContent = t.label;
-    $("title").innerHTML = esc(t.welcome) + '<span class="dot">.</span>';
-    $("helloText").textContent = t.welcomeText;
-    $("helloFirst").textContent = s.connected ? "" : t.welcomeFirst;
-    $("foot").textContent = t.welcomeFoot;
-  }
-
   function render(s) {
-    if (s && s.view === "welcome") return welcome(s);
     if (!s || !s.steps) return;
     lang = s.lang === "it" ? "it" : lang;
     const t = T[lang];
