@@ -1,6 +1,6 @@
 {
   "name": "prompted",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Installs the AI workflows you bought on prompted.sh, with progress shown in the chat. No terminal, no installer window.",
   "author": {
     "name": "Prompted",

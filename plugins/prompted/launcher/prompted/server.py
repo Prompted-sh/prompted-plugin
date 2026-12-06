@@ -62,10 +62,11 @@ def agent_bridge(port, token):
     return env
 
 
-def serve(installer, mode):
+def serve(installer, mode, closing=None):
+    """Serves the installer's page and API until the window closes, or `closing` is set."""
     key = secrets.token_urlsafe(24)
     callback = secrets.token_urlsafe(24)
-    closing = threading.Event()
+    closing = closing or threading.Event()
     focus = {"window": None}
 
     class Handler(BaseHTTPRequestHandler):

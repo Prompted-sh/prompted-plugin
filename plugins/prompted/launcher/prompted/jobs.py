@@ -718,16 +718,28 @@ def installed():
         return {}
 
 
-def autostart(installer, timeout=120):
+def autostart(installer, stop, timeout=120, linger=None):
     """Starts the install as soon as the install code is checked and the steps are known, without
     waiting for the window's Install button. Used when the Prompted plugin's MCP server runs the
-    installer for the buyer's agent (PROMPTED_AUTOSTART). A bad code is left for the state to report."""
+    installer for the buyer's agent (PROMPTED_AUTOSTART). A bad code is left for the state to report.
+
+    With no window to close, the installer ends on its own once the install is over (installed,
+    failed, or never started): it writes its last state to PROMPTED_STATE_FILE for the plugin to
+    read, stays up `linger` seconds more (PROMPTED_LINGER, default 120) for a progress page still
+    open, then sets `stop`, which ends the installer. No process is left behind."""
+    if linger is None:
+        try:
+            linger = float(os.environ.get("PROMPTED_LINGER", "120"))
+        except ValueError:
+            linger = 120
+    gave_up = threading.Event()
 
     def work():
         deadline = time.time() + timeout
         while time.time() < deadline:
             if installer.code_error:
                 installer.say("Install code refused: %s" % installer.code_error)
+                gave_up.set()
                 return
             if installer.step_tasks_added or not installer.token:
                 installer.say("[plugin] starting the install without the window's button")
@@ -735,5 +747,26 @@ def autostart(installer, timeout=120):
                 return
             time.sleep(0.2)
         installer.say("[plugin] the site did not answer in time; nothing was started")
+        gave_up.set()
+
+    def finish():
+        while installer.phase not in ("installed", "failed") and not gave_up.is_set():
+            time.sleep(0.5)
+        state_file = os.environ.get("PROMPTED_STATE_FILE")
+        if state_file:
+            state = installer.view()
+            state["mode"] = "install"
+            if gave_up.is_set() and installer.phase not in ("installed", "failed"):
+                state["phase"] = "failed"
+                state["code_error"] = state.get("code_error") or "The Prompted site did not answer in time. Try again."
+            temp = state_file + ".tmp"
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(state, handle)
+            os.replace(temp, state_file)
+        installer.say("[plugin] the install is over (%s): the installer ends in %d s" % (installer.phase, linger))
+        time.sleep(linger)
+        stop.set()
 
     threading.Thread(target=work, daemon=True).start()
+    threading.Thread(target=finish, daemon=True).start()
