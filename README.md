@@ -24,7 +24,7 @@ Then ask your agent: "Install YouTube Content Machine with Prompted" (or the nam
 
 ## What it does
 
-- `plugins/prompted/bin/`: a small MCP server, one native program for each system (`prompted.exe` on Windows; `prompted-darwin-arm64`, `prompted-darwin-amd64` and `prompted-linux-amd64` elsewhere, started by the `prompted` script). It installs a workflow you own and shows each step as a card in the chat.
+- `plugins/prompted/bin/`: a small MCP server, one native program for each system (`prompted.exe` on Windows; `prompted-darwin-arm64`, `prompted-darwin-amd64` and `prompted-linux-amd64` elsewhere, started by the `prompted` script). It installs a workflow you own and shows each step as a card in the chat. Its Go source is in `plugins/prompted/source/prompted-mcp/`.
 - `plugins/prompted/launcher/`: the Prompted installer, which runs in its own Python, installed by [pixi](https://pixi.sh) and pinned by `pixi.lock`.
 - Everything it installs goes in your home folder, in `.prompted`. Nothing system-wide.
 
