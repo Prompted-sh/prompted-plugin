@@ -5,7 +5,7 @@
 // (an MCP App, ui://prompted/progress.html) where the agent's app can draw one.
 //
 // One small program per system (macOS, Linux, Windows), built by scripts/build-plugin.mjs into the
-// plugin's bin/ folder: the buyer's computer needs nothing installed for it to answer at once,
+// plugin's server/ folder (not bin/, which claude.ai refuses): the buyer's computer needs nothing installed for it to answer at once,
 // before any Python is there. The heavy work is done by the installer itself (launcher/, Python),
 // which this program prepares with pixi (bootstrap.go).
 //
@@ -29,11 +29,11 @@ const (
 	// so the chat shows the install as a sequence of cards.
 	uiURI   = "ui://prompted/progress.html"
 	uiMIME  = "text/html;profile=mcp-app"
-	version = "0.5.4"
+	version = "0.5.5"
 )
 
 var (
-	pluginDir string // the plugin folder: bin/ is inside it
+	pluginDir string // the plugin folder: server/ is inside it
 	home      string
 	root      string // ~/.prompted
 	runDir    string // ~/.prompted/run

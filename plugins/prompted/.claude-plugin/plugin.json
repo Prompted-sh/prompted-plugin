@@ -1,6 +1,6 @@
 {
   "name": "prompted",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "Installs the AI workflows you bought on prompted.sh, with progress shown in the chat. No terminal, no installer window.",
   "author": {
     "name": "Prompted",
@@ -11,7 +11,7 @@
   "icon": ".claude-plugin/icon.png",
   "mcpServers": {
     "prompted": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/prompted",
+      "command": "${CLAUDE_PLUGIN_ROOT}/server/prompted",
       "args": []
     }
   }

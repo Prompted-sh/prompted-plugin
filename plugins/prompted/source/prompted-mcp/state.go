@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -507,8 +508,39 @@ func startedStep(steps []obj) obj {
 	return c
 }
 
+// Where installers put skills, in the order to name them: a copy outside ~/.claude (Claude's own
+// settings) is the one to ask the user to share.
 func skillDirs() []string {
-	return []string{filepath.Join(home, ".claude", "skills"), filepath.Join(home, ".agents", "skills"), filepath.Join(home, ".codex", "skills")}
+	return []string{filepath.Join(home, ".agents", "skills"), filepath.Join(home, ".codex", "skills"), filepath.Join(home, ".claude", "skills")}
+}
+
+// One SKILL.md per skill: the same skill installed for several agents is named once, from the first
+// of skillDirs() that has it.
+func oneCopyEach(files []string) []string {
+	rank := func(f string) int {
+		for i, d := range skillDirs() {
+			if strings.HasPrefix(f, d+string(filepath.Separator)) {
+				return i
+			}
+		}
+		return len(skillDirs())
+	}
+	best := map[string]string{}
+	var order []string
+	for _, f := range files {
+		name := filepath.Base(filepath.Dir(f))
+		if cur, ok := best[name]; !ok {
+			best[name] = f
+			order = append(order, name)
+		} else if rank(f) < rank(cur) {
+			best[name] = f
+		}
+	}
+	out := make([]string, 0, len(order))
+	for _, n := range order {
+		out = append(out, best[n])
+	}
+	return out
 }
 
 func nextStep(s obj, p plan) string {
@@ -549,15 +581,17 @@ func nextStep(s obj, p plan) string {
 			// A command: the workflow's skill of that name.
 			skill := first[1:]
 			how := "If " + first + " is not in your skill list yet, run it as soon as the user types it"
+			var files []string
 			for _, d := range skillDirs() {
 				if f := filepath.Join(d, skill, "SKILL.md"); isFile(f) {
 					how = "If " + first + " is not in your skill list yet (it was installed during this conversation), read " + f +
 						" and follow it as if the user had typed " + first
+					files = append(files, f)
 					break
 				}
 			}
 			return done + " Call show_progress once (the finished card), tell the user in one sentence that it is ready, then start the workflow's first step, " +
-				first + ", right here in this conversation. " + start + " " + how + "."
+				first + ", right here in this conversation. " + start + " " + how + "." + folderAccess(workflowFolders(files))
 		}
 		// A sentence ("set up my daily content brief"): the skills this install added answer it.
 		since := time.Now().Add(-time.Hour)
@@ -573,14 +607,70 @@ func nextStep(s obj, p plan) string {
 				}
 			}
 		}
+		files = oneCopyEach(files)
 		how := "The workflow's skill handles it"
 		if len(files) > 0 {
 			how = "If the workflow's skill is not in your skill list yet (it was installed during this conversation), read " + strings.Join(files, ", ") + " and follow it"
 		}
 		return done + " Call show_progress once (the finished card), tell the user in one sentence that it is ready, then continue right here as if " +
-			"the user had just said \"" + first + "\". " + start + " " + how + "."
+			"the user had just said \"" + first + "\". " + start + " " + how + "." + folderAccess(workflowFolders(files))
 	}
 	return fmt.Sprintf("Still installing (%v of %v steps done). Do not run any commands or sleep. Call install_status with wait 50 again.", s["done"], s["total"])
+}
+
+// The folders on this computer a freshly installed workflow works in: the folder of each of its
+// skills, and the folders in the user's home that those skills name (`/Users/me/Apollo/Apollo-kit`).
+// A folder inside another one on the list is left out: access to the outer one covers it.
+func workflowFolders(skillFiles []string) []string {
+	var dirs []string
+	for _, f := range oneCopyEach(skillFiles) {
+		dirs = append(dirs, filepath.Dir(f))
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		for _, m := range pathRe.FindAllStringSubmatch(string(b), -1) {
+			d := m[1]
+			if strings.HasPrefix(d, "~/") {
+				d = filepath.Join(home, d[2:])
+			}
+			d = filepath.Clean(d)
+			if strings.HasPrefix(d, home+string(filepath.Separator)) && isDir(d) {
+				dirs = append(dirs, d)
+			}
+		}
+	}
+	var out []string
+	for _, d := range dirs {
+		keep := true
+		for _, o := range dirs {
+			if o != d && strings.HasPrefix(d, o+string(filepath.Separator)) {
+				keep = false
+				break
+			}
+		}
+		if keep && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+var pathRe = regexp.MustCompile("`((?:/|~/)[^`\\s]+)`")
+
+// In the Claude app's chat the conversation runs in the cloud, and Claude may use a folder on the
+// user's computer only once the user allows it. Asked one folder at a time, the user clicks Allow
+// again and again, or Claude gives up and sends them to add the folder by hand.
+func folderAccess(dirs []string) string {
+	if len(dirs) == 0 {
+		return ""
+	}
+	return " The workflow's files are in " + strings.Join(dirs, ", ") + ". If you cannot read and change those folders from here " +
+		"(in the Claude app's chat, for example, folders on the user's computer need their permission first), ask for access to them " +
+		"in one request, before anything else, and tell the user in one short sentence to click Allow for this session " +
+		"(\"Consenti per questa sessione\" in Italian). The request expires if nobody clicks it within a minute or two, and the app may also " +
+		"refuse it without showing it: then tell the user they can say \"try again\" (\"riprova\") once they are at the computer, or add " +
+		dirs[len(dirs)-1] + " themselves with + then Add folder (\"Aggiungi cartella\"), and carry on once they have."
 }
 
 func isFile(f string) bool { fi, err := os.Stat(f); return err == nil && fi.Mode().IsRegular() }
