@@ -73,6 +73,14 @@ class Installer:
                 pass  # the download step reports a bad manifest
 
     # ------------------------------------------------------------ what the window reads
+    def _first_run(self, m):
+        """What to type first, per agent: the manifest's `first_run`, with its `it:` block over it in Italian."""
+        runs = {k: v for k, v in (m.get("first_run") or {}).items() if isinstance(v, str)}
+        local = (m.get("first_run") or {}).get(self.lang)
+        if isinstance(local, dict):
+            runs.update({k: v for k, v in local.items() if isinstance(v, str)})
+        return runs
+
     def view(self):
         with self.lock:
             m = self.manifest or {}
@@ -91,7 +99,7 @@ class Installer:
                 connections=[self._connection_view(c) for c in m.get("connections", [])],
                 check=self.check,
                 checking=self.checking,
-                first_run=m.get("first_run", {}),
+                first_run=self._first_run(m),
                 # The film the window plays: the manifest's `animation`, "flow" unless it says "none".
                 # None until the manifest is read.
                 animation=(self.manifest or self.planned or {}).get("animation"),

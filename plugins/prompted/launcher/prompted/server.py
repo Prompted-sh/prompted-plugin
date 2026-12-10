@@ -143,7 +143,7 @@ def serve(installer, mode, closing=None):
                 elif path == "/api/claude":
                     prompt = body.get("prompt")
                     # Only a slash command from the manifest's first_run, never free text from the page.
-                    first = installer.manifest.get("first_run", {}) if installer.manifest else {}
+                    first = installer._first_run(installer.manifest) if installer.manifest else {}
                     system.open_claude(prompt if prompt in first.values() else None)
                 elif path == "/api/terminal":
                     command = body.get("command")

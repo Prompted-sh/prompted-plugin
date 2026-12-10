@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "prompted": {
-      "command": "./bin/prompted",
+      "command": "./server/prompted",
       "args": [],
       "cwd": "."
     }
