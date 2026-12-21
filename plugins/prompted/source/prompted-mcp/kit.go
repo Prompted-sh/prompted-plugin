@@ -82,7 +82,8 @@ func runKit(args obj) (string, error) {
 	// leave the user with two pages open. Links last 10 minutes.
 	file := filepath.Join(runDir, kitStage)
 	info, err := os.Stat(file)
-	if err != nil || trim(slurp(file)) != "login" || time.Since(info.ModTime()) > 9*time.Minute {
+	started := err != nil || trim(slurp(file)) != "login" || time.Since(info.ModTime()) > 9*time.Minute
+	if started {
 		os.Remove(filepath.Join(runDir, "login-code"))
 		if err := startLogin(kitStage, lng, kitLoginEnv+"=1"); err != nil {
 			return "", err
@@ -105,8 +106,8 @@ func runKit(args obj) (string, error) {
 			os.Remove(file)
 			return "", errors.New(why + " Call run_kit again if the user wants to try once more.")
 		}
-		if exists(filepath.Join(runDir, "login-code")) {
-			break // the user has to compare codes: tell them now, do not wait in silence
+		if started && exists(filepath.Join(runDir, "login-code")) {
+			break // the user has to compare codes: tell them now. The next call waits for their Allow.
 		}
 	}
 	return loginMessage(), nil
