@@ -176,19 +176,29 @@ func loginThenInstall(workflow, lng string) (obj, error) {
 	if guess := findSlug(workflow); guess != "" {
 		fetchPlan(guess)
 	}
+	if err := startLogin(stageFile, lng, "PROMPTED_WORKFLOW="+workflow); err != nil {
+		return nil, err
+	}
+	time.Sleep(300 * time.Millisecond)
+	return status(), nil
+}
+
+// Asks the site for a login link and starts the background half (loginWait), which opens it and waits
+// for Allow. `stage` is the file the login reports to; `extra` tells the background half what comes after.
+func startLogin(stage, lng string, extra ...string) error {
 	st, r := post("/api/plugin/login?lang="+url.QueryEscape(lng), obj{}, "")
 	if st != 200 || r == nil || str(r["device_code"]) == "" || str(r["url"]) == "" {
-		return nil, fmt.Errorf("Could not reach %s to log in (HTTP %d). Check the internet connection and try again.", site(), st)
+		return fmt.Errorf("Could not reach %s to log in (HTTP %d). Check the internet connection and try again.", site(), st)
 	}
 	if err := writeFile(filepath.Join(runDir, "login-url"), str(r["url"])+"\n"); err != nil {
-		return nil, fmt.Errorf("Cannot write to %s: %v", runDir, err)
+		return fmt.Errorf("Cannot write to %s: %v", runDir, err)
 	}
 	os.Remove(filepath.Join(runDir, "login-code"))
 	if !browserHere() && str(r["user_code"]) != "" {
 		// Known now, so the agent's first answer already gives the link and the code.
 		writeFile(filepath.Join(runDir, "login-code"), str(r["user_code"])+"\n")
 	}
-	setStage("login")
+	setStageIn(stage, "login")
 	// The background half opens the browser, once it knows whether it can listen on this computer.
 	interval, expires := 2, 600
 	if v, ok := r["interval"].(float64); ok && v > 0 {
@@ -202,15 +212,13 @@ func loginThenInstall(workflow, lng string) (obj, error) {
 		"PROMPTED_DEVICE_CODE=" + str(r["device_code"]),
 		"PROMPTED_USER_CODE=" + str(r["user_code"]),
 		"PROMPTED_LOGIN_URL=" + str(r["url"]),
-		"PROMPTED_WORKFLOW=" + workflow,
 		"PROMPTED_LOGIN_INTERVAL=" + strconv.Itoa(interval),
 		"PROMPTED_LOGIN_EXPIRES=" + strconv.Itoa(expires),
 	}
-	if err := spawn(env, "_login", lng); err != nil {
-		return nil, fmt.Errorf("Cannot start the login: %v", err)
+	if err := spawn(append(env, extra...), "_login", lng); err != nil {
+		return fmt.Errorf("Cannot start the login: %v", err)
 	}
-	time.Sleep(300 * time.Millisecond)
-	return status(), nil
+	return nil
 }
 
 // Whether the browser this opens is on this computer: not over SSH, and on Linux a desktop to show
@@ -253,6 +261,9 @@ func serveCallback(ln net.Listener, device, loginURL string, tokens chan<- strin
 
 // The background half of the login: opens the browser, waits for the buyer's Allow, then installs.
 func loginWait(lng string) {
+	if os.Getenv(kitLoginEnv) != "" {
+		stageFile = kitStage
+	}
 	device := os.Getenv("PROMPTED_DEVICE_CODE")
 	userCode := os.Getenv("PROMPTED_USER_CODE")
 	loginURL := os.Getenv("PROMPTED_LOGIN_URL")
@@ -352,6 +363,10 @@ func finishLogin(token, workflow, lng string) {
 	if err := tokenSet(token); err != nil {
 		setStage("failed " + err.Error())
 		os.Exit(1)
+	}
+	if os.Getenv(kitLoginEnv) != "" {
+		setStage("ready") // run_kit, waiting in the chat, goes on with the login
+		return
 	}
 	code, why, slug := installCode(token, workflow)
 	if code == "" {

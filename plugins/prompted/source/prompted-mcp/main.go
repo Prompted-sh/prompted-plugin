@@ -29,7 +29,7 @@ const (
 	// so the chat shows the install as a sequence of cards.
 	uiURI   = "ui://prompted/progress.html"
 	uiMIME  = "text/html;profile=mcp-app"
-	version = "0.5.5"
+	version = "0.6.0"
 )
 
 var (
@@ -51,6 +51,8 @@ var instructions = strings.Join([]string{
 	"call show_step once (it draws a small card for that step). When it says",
 	"the install is installed or failed, call show_progress once for the result card.",
 	"If your app shows no cards, call open_installer_page.",
+	"Prompted Library workflows (Year Wrapped, for example) need no install: when the user asks to run one, or to",
+	"carry on with one they ran before, call run_kit with its name and follow the instructions it returns.",
 }, " ")
 
 func cardMeta() obj { return obj{"ui": obj{"resourceUri": uiURI}, "ui/resourceUri": uiURI} }
@@ -62,6 +64,22 @@ func langSchema() obj {
 }
 
 var tools = []obj{
+	{
+		"name":  "run_kit",
+		"title": "Run a Prompted Library workflow",
+		"description": "Gets a Prompted Library workflow by name (for example Year Wrapped) with the files it uses, and returns the " +
+			"instructions to follow now, in this chat. Nothing is installed. The first time on this computer it opens the user's " +
+			"browser to connect their Prompted account (they click Allow).",
+		"inputSchema": obj{
+			"type": "object",
+			"properties": obj{
+				"kit":  obj{"type": "string", "description": "The workflow's name, as the user said it (for example Year Wrapped)."},
+				"lang": langSchema(),
+			},
+			"required": []string{"kit"},
+		},
+		"annotations": obj{"title": "Run a Prompted Library workflow", "readOnlyHint": false, "openWorldHint": true},
+	},
 	{
 		"name":  "install_workflow",
 		"title": "Install a Prompted workflow",
@@ -210,6 +228,12 @@ func callTool(name string, args obj) (obj, error) {
 		args = obj{}
 	}
 	switch name {
+	case "run_kit":
+		text, err := runKit(args)
+		if err != nil {
+			return nil, err
+		}
+		return textResult(text), nil
 	case "install_workflow":
 		s, err := startInstall(args)
 		if err != nil {
@@ -396,7 +420,7 @@ func main() {
 				bootstrap(os.Args[2], os.Args[3])
 				return
 			}
-		case "_login": // _login <lang> (the rest comes in the environment: see loginThenInstall)
+		case "_login": // _login <lang> (the rest comes in the environment: see startLogin)
 			if len(os.Args) == 3 {
 				loginWait(os.Args[2])
 				return

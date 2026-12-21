@@ -10,8 +10,8 @@
   "plugins": [
     {
       "name": "prompted",
-      "description": "Installs the AI workflows you bought on prompted.sh, with progress shown in the chat. No terminal, no installer window.",
-      "version": "0.5.5",
+      "description": "Runs and installs your AI workflows from prompted.sh, right in the chat. No terminal, no installer window.",
+      "version": "0.6.0",
       "source": "./plugins/prompted"
     }
   ]

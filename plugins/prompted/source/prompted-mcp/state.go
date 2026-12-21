@@ -97,7 +97,7 @@ func liveState() obj {
 }
 
 func stage() (string, string) {
-	raw := trim(slurp(filepath.Join(runDir, "plugin-stage")))
+	raw := trim(slurp(filepath.Join(runDir, stageFile)))
 	if raw == "" {
 		return "none", ""
 	}
@@ -105,10 +105,16 @@ func stage() (string, string) {
 	return name, detail
 }
 
-func setStage(text string) {
-	tmp := filepath.Join(runDir, "plugin-stage.tmp")
+// Where this process writes its stage: an install's, or a login started by run_kit (kit.go), which has
+// its own so it never hides an install or the result of the last one.
+var stageFile = "plugin-stage"
+
+func setStage(text string) { setStageIn(stageFile, text) }
+
+func setStageIn(file, text string) {
+	tmp := filepath.Join(runDir, file+".tmp")
 	if writeFile(tmp, text+"\n") == nil {
-		os.Rename(tmp, filepath.Join(runDir, "plugin-stage"))
+		os.Rename(tmp, filepath.Join(runDir, file))
 	}
 }
 
