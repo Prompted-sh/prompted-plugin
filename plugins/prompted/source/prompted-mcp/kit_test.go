@@ -22,6 +22,7 @@ func fakeSite(t *testing.T, code int, answer obj) {
 		json.NewEncoder(w).Encode(answer)
 	}))
 	t.Cleanup(server.Close)
+	t.Setenv("PROMPTED_KEYCHAIN", "off")
 	home = t.TempDir()
 	root = filepath.Join(home, ".prompted")
 	runDir = filepath.Join(root, "run")

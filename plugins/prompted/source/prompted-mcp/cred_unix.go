@@ -12,7 +12,8 @@ import (
 // The macOS keychain, item "Prompted" with the site as its account. Elsewhere (Linux) there is no
 // store every computer has: the login stays in a 0600 file (tokenFile).
 func keychain() bool {
-	if runtime.GOOS != "darwin" {
+	// PROMPTED_KEYCHAIN=off: the tests, which must not touch this computer's own login.
+	if runtime.GOOS != "darwin" || os.Getenv("PROMPTED_KEYCHAIN") == "off" {
 		return false
 	}
 	fi, err := os.Stat("/usr/bin/security")
