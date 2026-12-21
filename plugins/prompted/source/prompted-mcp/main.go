@@ -29,7 +29,7 @@ const (
 	// so the chat shows the install as a sequence of cards.
 	uiURI   = "ui://prompted/progress.html"
 	uiMIME  = "text/html;profile=mcp-app"
-	version = "0.6.0"
+	version = "0.6.1"
 )
 
 var (
@@ -424,6 +424,10 @@ func main() {
 			if len(os.Args) == 3 {
 				loginWait(os.Args[2])
 				return
+			}
+		case "run": // run <kit> [lang]
+			if len(os.Args) == 3 || len(os.Args) == 4 {
+				os.Exit(runCommand(os.Args[2:]))
 			}
 		case "--version":
 			fmt.Println(version)

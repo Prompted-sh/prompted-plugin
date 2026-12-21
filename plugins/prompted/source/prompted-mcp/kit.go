@@ -36,7 +36,28 @@ type kitAnswer struct {
 	Files        []kitFile `json:"files"`
 }
 
+// How the agent asks for the same workflow again: with the tool, or with the command it ran (runCommand).
+var again = "call run_kit again with the same name"
+
 var errLogin = errors.New("login")
+
+// `prompted run <kit> [lang]`: run_kit for the chat that has just added the plugin, whose tools only load
+// in the next one. The site's Run buttons use it, so one message adds Prompted and runs the workflow.
+func runCommand(args []string) int {
+	again = "run the same command again"
+	kitLoginWait = 100 * time.Second // agents give a command two minutes
+	request := obj{"kit": args[0]}
+	if len(args) > 1 {
+		request["lang"] = args[1]
+	}
+	text, err := runKit(request)
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	fmt.Println(text)
+	return 0
+}
 
 func fetchKit(token, name, lng string) (kitAnswer, error) {
 	var kit kitAnswer
@@ -58,7 +79,7 @@ func fetchKit(token, name, lng string) (kitAnswer, error) {
 		for _, n := range list {
 			names = append(names, str(n))
 		}
-		return kit, errors.New("No Prompted Library workflow with that name. Ask the user which one to run: " + strings.Join(names, ", ") + ". Then call run_kit with its name.")
+		return kit, errors.New("No Prompted Library workflow with that name. Ask the user which one to run: " + strings.Join(names, ", ") + ". Then ask for it by its name.")
 	}
 	return kit, fmt.Errorf("Could not get the workflow from %s (HTTP %d). Check the internet connection and try again.", site(), st)
 }
@@ -97,14 +118,14 @@ func runKit(args obj) (string, error) {
 			if err != nil {
 				if errors.Is(err, errLogin) {
 					os.Remove(file)
-					return "", errors.New("The Prompted login did not work. Call run_kit again to log in once more.")
+					return "", errors.New("The Prompted login did not work. To log in once more, " + again + ".")
 				}
 				return "", err
 			}
 			return openKit(kit)
 		case "failed":
 			os.Remove(file)
-			return "", errors.New(why + " Call run_kit again if the user wants to try once more.")
+			return "", errors.New(why + " If the user wants to try once more, " + again + ".")
 		}
 		if started && exists(filepath.Join(runDir, "login-code")) {
 			break // the user has to compare codes: tell them now. The next call waits for their Allow.
@@ -117,10 +138,10 @@ func loginMessage() string {
 	url, code := trim(slurp(filepath.Join(runDir, "login-url"))), trim(slurp(filepath.Join(runDir, "login-code")))
 	if code != "" {
 		return fmt.Sprintf("The user has to connect their Prompted account. Give them this link: %s and this code: %s. "+
-			"They click Allow only if the page shows the same code. Then call run_kit again with the same name.", url, code)
+			"They click Allow only if the page shows the same code. Then %s.", url, code, again)
 	}
 	return fmt.Sprintf("A Prompted page is open in the user's browser. Ask them, in one short sentence, to log in there and click Allow "+
-		"(if no page opened: %s). Then call run_kit again with the same name.", url)
+		"(if no page opened: %s). Then %s.", url, again)
 }
 
 // Saves the kit's files and writes what the agent reads.

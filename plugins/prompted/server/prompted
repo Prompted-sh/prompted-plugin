@@ -7,6 +7,7 @@ case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) exec "$dir/prompted-darwin-arm64" "$@" ;;
   Darwin-x86_64) exec "$dir/prompted-darwin-amd64" "$@" ;;
   Linux-x86_64) exec "$dir/prompted-linux-amd64" "$@" ;;
+  MINGW*|MSYS*) exec "$dir/prompted.exe" "$@" ;; # the Run button's command, in Git Bash
 esac
 echo "prompted: this computer ($(uname -s) $(uname -m)) is not supported yet." >&2
 exit 1
